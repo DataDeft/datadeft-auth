@@ -33,9 +33,11 @@ defmodule DatadeftAuth.PoW.Flow do
   Verify the exact browser wire fields (the server supplies difficulty), then
   mint a proof. The optional classifier sees only the verified server delta;
   it must not treat nil as a fast solve. This does not spend from the budget.
+  Pass `{active, previous}` during rotation. The previous secret is used only
+  on a tag mismatch and never extends the configured challenge lifetime.
   """
   @spec verify(
-          Secret.t(),
+          Secret.t() | {Secret.t(), Secret.t()},
           Policy.t(),
           Keyring.t(),
           map(),
@@ -86,6 +88,13 @@ defmodule DatadeftAuth.PoW.Flow do
   def reason(:solution_rejected), do: "pow_solution_rejected"
   def reason(:internal), do: "pow_internal"
   def reason(:bad_request), do: "pow_bad_request"
+
+  defp check_solution({%Secret{} = active, %Secret{} = previous}, request, policy, now_ms) do
+    case check_solution(active, request, policy, now_ms) do
+      {:error, :invalid_tag} -> check_solution(previous, request, policy, now_ms)
+      result -> result
+    end
+  end
 
   defp check_solution(secret, request, policy, now_ms) do
     solution = Map.put(request, "dif", policy.difficulty)

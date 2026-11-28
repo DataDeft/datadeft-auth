@@ -15,7 +15,17 @@ if Code.ensure_loaded?(Plug.Conn) do
     alias DatadeftAuth.PoW.Plug.Cookie
     alias DatadeftAuth.Token.Keyring
 
-    @enforce_keys [:origin, :secret, :policy, :keyring, :budget, :name, :attributes, :io]
+    @enforce_keys [
+      :origin,
+      :secret,
+      :previous_secret,
+      :policy,
+      :keyring,
+      :budget,
+      :name,
+      :attributes,
+      :io
+    ]
     defstruct @enforce_keys
     @opaque t :: %__MODULE__{}
 
@@ -29,6 +39,7 @@ if Code.ensure_loaded?(Plug.Conn) do
     :same_site (:lax), and :insecure_local (loopback HTTP only). The injected
     clock returns Unix milliseconds; injected entropy must return 16 fresh
     CSPRNG bytes. An optional :classify callback supplies the solve-class byte.
+    Use :previous_secret to verify, but never mint, challenges during rotation.
     """
     @spec new(binary(), Secret.t(), Policy.t(), Keyring.t(), {module(), term()}, keyword()) ::
             {:ok, t()} | {:error, :invalid_config}
@@ -45,6 +56,8 @@ if Code.ensure_loaded?(Plug.Conn) do
         when is_atom(module) do
       with true <- Keyword.keyword?(opts),
            {:ok, opts} <- Keyword.validate(opts, defaults()),
+           previous <- opts[:previous_secret],
+           true <- is_nil(previous) or is_struct(previous, Secret),
            local when is_boolean(local) <- opts[:insecure_local],
            true <- Origin.valid?(origin, local),
            true <- Code.ensure_loaded?(module) and function_exported?(module, :spend, 5),
@@ -55,6 +68,7 @@ if Code.ensure_loaded?(Plug.Conn) do
          %__MODULE__{
            origin: origin,
            secret: secret,
+           previous_secret: previous,
            policy: policy,
            keyring: ring,
            budget: budget,
@@ -93,7 +107,7 @@ if Code.ensure_loaded?(Plug.Conn) do
         with {:ok, now} <- timestamp(config.io.clock),
              {:ok, minted} <-
                Flow.verify(
-                 config.secret,
+                 verification_secret(config),
                  config.policy,
                  config.keyring,
                  fields,
@@ -199,8 +213,14 @@ if Code.ensure_loaded?(Plug.Conn) do
       _, _ -> {:error, :internal}
     end
 
+    defp verification_secret(%__MODULE__{secret: secret, previous_secret: nil}), do: secret
+
+    defp verification_secret(%__MODULE__{secret: active, previous_secret: previous}),
+      do: {active, previous}
+
     defp defaults do
       [
+        previous_secret: nil,
         insecure_local: false,
         cookie_name: "dd_pow",
         cookie_path: "/",

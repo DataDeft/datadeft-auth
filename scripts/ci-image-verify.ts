@@ -93,6 +93,7 @@ try {
     "infinity",
   ]);
   await exec(["mix", "local.hex", "--force"]);
+  await exec(["mix", "local.rebar", "--force"]);
   await exec(["mise", "run", "elixir-verify"]);
 } finally {
   await run(["docker", "rm", "-f", container]).catch(() => {});

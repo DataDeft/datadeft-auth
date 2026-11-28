@@ -56,6 +56,31 @@ defmodule DatadeftAuth.PoW.PlugTest do
              "dd_pow=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT"
   end
 
+  test "rotated config verifies a previous challenge but issues it under the active secret", %{
+    config: old_config,
+    keys: {old, policy, ring},
+    store: store
+  } do
+    {:ok, active} = Secret.new(<<255::256>>)
+    entropy = :binary.list_to_bin(Enum.to_list(0..15))
+
+    assert {:ok, config} =
+             Plug.new(@origin, active, policy, ring, {__MODULE__, store},
+               previous_secret: old,
+               clock: fn -> @time end,
+               entropy: fn -> entropy end
+             )
+
+    previous = Plug.create(post("/auth/pow/create", "{}"), old_config)
+    current = Plug.create(post("/auth/pow/create", "{}"), config)
+    {:ok, challenge} = DatadeftAuth.PoW.Flow.create(active, policy, @time, entropy)
+    assert Jason.decode!(current.resp_body) == challenge
+    refute Jason.decode!(previous.resp_body)["tag"] == challenge["tag"]
+
+    body = solved(Jason.decode!(previous.resp_body))
+    assert Plug.validate(post("/auth/pow/validate", body), config).status == 204
+  end
+
   test "no cookie, duplicate cookie, failure, and budget exhaustion are indistinguishable", %{
     config: config,
     store: store

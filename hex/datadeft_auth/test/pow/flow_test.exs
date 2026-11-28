@@ -36,6 +36,29 @@ defmodule DatadeftAuth.PoW.FlowTest do
     assert {:ok, %ProofCookie{solve_class: 0}} =
              ProofCookie.verify(ctx.ring, ProofCookie.cookie_value(cookie), @now, 10_800)
 
+    {:ok, active} = Secret.new(<<255::256>>)
+
+    assert {:error, :solution_rejected} =
+             Flow.verify(active, ctx.policy, ctx.ring, submitted, @ms)
+
+    assert {:ok, rotated} =
+             Flow.verify({active, ctx.secret}, ctx.policy, ctx.ring, submitted, @ms + 50)
+
+    assert {:ok, %ProofCookie{tid: tid}} =
+             ProofCookie.verify(ctx.ring, ProofCookie.cookie_value(cookie), @now, 10_800)
+
+    assert {:ok, %ProofCookie{tid: ^tid}} =
+             ProofCookie.verify(ctx.ring, ProofCookie.cookie_value(rotated.cookie), @now, 10_800)
+
+    assert {:error, :solution_rejected} =
+             Flow.verify(
+               {active, ctx.secret},
+               ctx.policy,
+               ctx.ring,
+               submitted,
+               @ms + ctx.policy.challenge_max_age_secs * 1_000 + 1
+             )
+
     assert {:error, :bad_request} =
              Flow.verify(ctx.secret, ctx.policy, ctx.ring, Map.put(submitted, "dif", 2), @ms)
 

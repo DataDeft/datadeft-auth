@@ -2,7 +2,46 @@ defmodule DatadeftAuth.Test.LocalDynamo do
   @moduledoc false
   @behaviour DatadeftAuth.AWS.DynamoDB.Client
 
-  # Test-only, loopback-only, unsigned local transport. Never use with AWS.
+  alias DatadeftAuth.AWS.{Client, Credentials}
+  alias DatadeftAuth.AWS.DynamoDB.SignedClient
+
+  # The real signed operation and response decoder, with test-only transport
+  # to the loopback DynamoDB server. The AWS client never has a local endpoint
+  # or an unsigned production mode.
+  def signed(endpoint) do
+    case URI.parse(endpoint) do
+      %URI{scheme: "http", host: "127.0.0.1", port: port, path: path}
+      when is_integer(port) and path in [nil, "", "/"] ->
+        transport = fn "https://dynamodb.eu-central-1.amazonaws.com/", headers, body ->
+          {{"content-type", mime}, headers} = List.keytake(headers, "content-type", 0)
+          headers = List.keydelete(headers, "host", 0)
+
+          erl_headers =
+            Enum.map(headers, fn {k, v} -> {String.to_charlist(k), String.to_charlist(v)} end)
+
+          request = {String.to_charlist(endpoint), erl_headers, String.to_charlist(mime), body}
+
+          case :httpc.request(:post, request, [timeout: 5_000, autoredirect: false],
+                 body_format: :binary
+               ) do
+            {:ok, {{_, status, _}, _, response}} -> {:ok, status, [], response}
+            _ -> {:error, :unavailable}
+          end
+        end
+
+        with {:ok, client} <-
+               Client.new("eu-central-1", fn -> Credentials.new("local", "local") end,
+                 transport: transport
+               ) do
+          {:ok, {SignedClient, client}}
+        end
+
+      _ ->
+        {:error, :internal}
+    end
+  end
+
+  # Test-only, loopback-only, unsigned setup operations. Never use with AWS.
   @impl true
   def request(endpoint, operation, input) do
     case URI.parse(endpoint) do

@@ -15,6 +15,7 @@ defmodule DatadeftAuth.MixProject do
       deps: [
         {:rustler, "== 0.38.0", runtime: false},
         {:jason, "~> 1.4"},
+        {:aws_signature, "~> 0.4.3", optional: true},
         {:plug, "~> 1.20 and >= 1.20.4", optional: true}
       ],
       description: "Native Elixir authentication compatible with datadeft-auth Rust.",
@@ -23,6 +24,6 @@ defmodule DatadeftAuth.MixProject do
   end
 
   def application do
-    [extra_applications: if(Mix.env() == :test, do: [:crypto, :inets, :ssl], else: [:crypto])]
+    [extra_applications: [:crypto, :inets, :ssl, :public_key]]
   end
 end

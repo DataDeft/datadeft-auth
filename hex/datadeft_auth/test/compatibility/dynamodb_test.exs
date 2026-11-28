@@ -55,7 +55,8 @@ defmodule DatadeftAuth.Compatibility.DynamoDBTest do
     on_exit(fn -> LocalDynamo.request(endpoint, "DeleteTable", %{"TableName" => table}) end)
 
     assert {:ok, key} = StorageKey.new(:binary.copy(<<0x11>>, 32))
-    assert {:ok, store} = DynamoDB.new(table, key, {LocalDynamo, endpoint})
+    assert {:ok, client} = LocalDynamo.signed(endpoint)
+    assert {:ok, store} = DynamoDB.new(table, key, client)
 
     assert DynamoDB.check_lifetime_limit(store, "pow:compatibility:sequential", 3, 200, 100) ==
              {:ok, :allowed}
@@ -75,7 +76,7 @@ defmodule DatadeftAuth.Compatibility.DynamoDBTest do
              {:error, :conditional_write_failed}
 
     assert {:ok, next_key} = StorageKey.new(:binary.copy(<<0x33>>, 32))
-    assert {:ok, current_only} = DynamoDB.new(table, next_key, {LocalDynamo, endpoint})
+    assert {:ok, current_only} = DynamoDB.new(table, next_key, client)
     assert {:ok, rotating} = DynamoDB.with_previous_storage_key(current_only, key)
     elixir_command = plan(elixir_record, "a", "b")
     assert DynamoDB.commit_magic_link_authentication(rotating, elixir_command) == :ok

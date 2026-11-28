@@ -5,10 +5,9 @@ defmodule DatadeftAuth.AWS.DynamoDB do
   Provides account lookup with storage-key rotation/rekeying, challenge storage,
   atomic authentication commits, live session checks and revocation, fixed-window
   limits and lifetime PoW budgets.
-  Full authentication services and production IO are still incomplete; do not
-  use this partial package for a production cutover.
   The client is an explicit `{module, state}` implementing
-  `DatadeftAuth.AWS.DynamoDB.Client`; no production HTTP client is bundled yet.
+  `DatadeftAuth.AWS.DynamoDB.Client`. Use
+  `{DatadeftAuth.AWS.DynamoDB.SignedClient, aws_client}` for signed AWS HTTPS.
   """
 
   @behaviour DatadeftAuth.MagicLink.Service.SessionRepository
