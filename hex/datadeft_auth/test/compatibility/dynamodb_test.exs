@@ -4,6 +4,7 @@ defmodule DatadeftAuth.Compatibility.DynamoDBTest do
   alias DatadeftAuth.AWS.DynamoDB
   alias DatadeftAuth.AWS.DynamoDB.Keys
   alias DatadeftAuth.AWS.StorageKey
+  alias DatadeftAuth.PoW
   alias DatadeftAuth.Test.LocalDynamo
   alias DatadeftAuth.Token.Keyring
   alias DatadeftAuth.MagicLink.Core.{ConfirmCookie, Email, Lookup, LookupKey, Token}
@@ -174,17 +175,24 @@ defmodule DatadeftAuth.Compatibility.DynamoDBTest do
              {:error, :unavailable}
            ]
 
+    tid = String.duplicate("ab", 32)
+
+    {:ok, policy} =
+      PoW.Policy.new(2, 5, challenge_max_age_secs: 30, proof_ttl_secs: 60, clock_skew_secs: 5)
+
+    {:ok, proof_keys} = Keyring.new(:pow_proof, [{:active, "pow", <<0xA5::256>>, 1000, 87_400}])
+    {:ok, minted} = PoW.ProofCookie.mint(proof_keys, tid, nil, 100)
+    proof = PoW.ProofCookie.cookie_value(minted)
+
     elixir_allowed =
       1..12
       |> Task.async_stream(
-        fn _ ->
-          DynamoDB.check_lifetime_limit(store, "pow:compatibility:race", 5, 200, 100)
-        end,
+        fn _ -> PoW.Flow.admit(policy, proof_keys, proof, {DynamoDB, store}, 100) end,
         max_concurrency: 12
       )
       |> Enum.count(fn
-        {:ok, {:ok, :allowed}} -> true
-        {:ok, {:ok, :denied}} -> false
+        {:ok, {:ok, %PoW.ProofCookie{tid: ^tid}}} -> true
+        {:ok, {:error, :budget_exhausted}} -> false
         other -> flunk("unexpected admission result: #{inspect(other)}")
       end)
 
@@ -243,9 +251,23 @@ defmodule DatadeftAuth.Compatibility.DynamoDBTest do
     assert item["expires_at_unix"] == %{"N" => "200"}
     assert item["ttl"] == %{"N" => "86600"}
 
-    assert {:ok, race} = Keys.lifetime_rate("pow:compatibility:race")
+    assert {:ok, budget_key} = PoW.ProofBudget.key(tid)
+    assert {:ok, race} = Keys.lifetime_rate(budget_key)
     assert {:ok, %{"Item" => item}} = get(endpoint, table, race)
     assert item["count"] == %{"N" => "5"}
+    assert item["expires_at_unix"] == %{"N" => "200"}
+
+    # Another issuance of the same proof cannot replenish the shared budget.
+    {:ok, reissued} = PoW.ProofCookie.mint(proof_keys, tid, 7, 101)
+
+    assert {:error, :budget_exhausted} =
+             PoW.Flow.admit(
+               policy,
+               proof_keys,
+               PoW.ProofCookie.cookie_value(reissued),
+               {DynamoDB, rotating},
+               101
+             )
 
     assert_request_to_logout(rotating, lookup_key)
   end

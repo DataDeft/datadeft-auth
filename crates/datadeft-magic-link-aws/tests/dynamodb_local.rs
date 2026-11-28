@@ -765,7 +765,8 @@ async fn shared_elixir_counters() {
         Err(error) => panic!("unexpected commit result: {error:?}"),
     };
     println!("compatibility_rust_committed={committed}");
-    let race = RateLimitKey::parse("pow:compatibility:race").expect("key");
+    // The canonical PoW budget key for the synthetic proof verified by Elixir.
+    let race = RateLimitKey::parse(&format!("pow:budget:{}", "ab".repeat(32))).expect("key");
     let mut allowed = 0;
     for _ in 0..12 {
         if rotated

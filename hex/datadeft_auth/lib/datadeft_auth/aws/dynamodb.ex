@@ -12,9 +12,11 @@ defmodule DatadeftAuth.AWS.DynamoDB do
   """
 
   @behaviour DatadeftAuth.MagicLink.Service.SessionRepository
+  @behaviour DatadeftAuth.PoW.ProofBudget
 
   alias DatadeftAuth.AWS.DynamoDB.Keys
   alias DatadeftAuth.AWS.StorageKey
+  alias DatadeftAuth.PoW.ProofBudget
 
   @enforce_keys [:table, :storage_key, :client, :cleanup_grace_secs]
   defstruct [:table, :storage_key, :client, :cleanup_grace_secs, previous_storage_key: nil]
@@ -123,6 +125,25 @@ defmodule DatadeftAuth.AWS.DynamoDB do
           {:ok, boolean()} | {:error, :unavailable | :internal}
   def is_session_owner_active(%__MODULE__{} = store, user_id, created),
     do: DatadeftAuth.AWS.DynamoDB.Sessions.owner_active(store, user_id, created)
+
+  @doc "Spend from the shared Rust-compatible PoW budget using the authenticated solve identity."
+  @impl true
+  @spec spend(t(), binary(), pos_integer(), non_neg_integer(), non_neg_integer()) ::
+          ProofBudget.decision()
+  def spend(store, tid, per_solve, expires, now)
+      when is_integer(per_solve) and per_solve in 1..1_000 do
+    with {:ok, key} <- ProofBudget.key(tid) do
+      case check_lifetime_limit(store, key, per_solve, expires, now) do
+        {:ok, :allowed} -> {:ok, :spent}
+        {:ok, :denied} -> {:ok, :exhausted}
+        {:error, _} -> {:error, :unavailable}
+      end
+    else
+      _ -> {:error, :unavailable}
+    end
+  end
+
+  def spend(_, _, _, _, _), do: {:error, :unavailable}
 
   @doc "Admit at most `limit` uses over the proof's entire lifetime, across nodes."
   @spec check_lifetime_limit(
