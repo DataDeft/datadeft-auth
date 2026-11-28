@@ -1,4 +1,4 @@
-//! Bounded delegation to the existing production Branca API.
+//! Bounded delegation to the existing Branca and BLAKE3 implementations.
 
 use datadeft_auth_token_core::branca;
 use rand_core::OsRng;
@@ -47,6 +47,16 @@ fn branca_decode<'a>(
         copy_binary(env, verified.nonce())?,
         copy_binary(env, verified.payload())?,
     ))
+}
+
+#[rustler::nif(schedule = "DirtyCpu")]
+fn blake3_hash<'a>(env: Env<'a>, input: Term<'a>) -> Result<Binary<'a>, Atom> {
+    let input = input.decode::<Binary<'a>>().map_err(|_| invalid_input())?;
+    // The longest PoW preimage is Time=<24 bytes>:Nonce=<32 lowercase hex>.
+    if input.len() > 68 {
+        return Err(invalid_input());
+    }
+    copy_binary(env, blake3::hash(input.as_slice()).as_bytes())
 }
 
 fn copy_binary<'a>(env: Env<'a>, bytes: &[u8]) -> Result<Binary<'a>, Atom> {

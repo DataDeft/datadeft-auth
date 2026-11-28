@@ -58,7 +58,7 @@ can actually be used now, and [IMPLEMENTATION.md](IMPLEMENTATION.md) for details
 
 | Area | Still required |
 | --- | --- |
-| Cookie/crypto parity | Confirm/session interop and rotating keyrings pass; proof bodies, full PoW and their bidirectional vectors remain |
+| Cookie/crypto parity | Confirm/session interop, rotating keyrings, PoW challenge/transcript parity, and bidirectional v1/v2 proof-cookie exchange pass; these low-level checks do not establish admission |
 | Authentication services | Request/locale, scanner-safe landing/flow state/confirmation, session validation/refresh/revoke and country policy are implemented; independent proof admission remains |
 | Repository/admin behavior | Shared session reads/revocation pass; audited administration, enable/disable race safety and distinct-challenge cross-language account-creation contention remain |
 | Production AWS | DynamoDB transport/signing/credentials/error mapping, SES and Secrets Manager integration |

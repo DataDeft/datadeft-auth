@@ -40,7 +40,11 @@ Elixir. Do not restore the Port or introduce a generic Rust service bridge.
   APIs must impose those checks before any authentication use.
 - Key: exactly 32 bytes. Plaintext: at most 1024 bytes. Token: at most 1437 bytes,
   matching the existing core caps. Check before copying or core work.
-- Both calls run on dirty CPU schedulers. No unbounded input, solving loop,
+- The PoW slice adds one BLAKE3 call using the same locked crate as Rust PoW.
+  It accepts at most 68 bytes (the longest canonical challenge preimage) and
+  returns the 32-byte digest. HMAC-SHA256, work verification, timestamps and
+  proof-cookie bodies remain in Elixir. No solver is exposed.
+- All calls run on dirty CPU schedulers. No unbounded input, solving loop,
   network, clock, environment reads, logging or application callbacks. The only
   IO is the OS entropy draw for encode, outside the deterministic core.
 - Decode arguments explicitly and return fixed error atoms; do not stringify

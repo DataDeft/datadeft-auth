@@ -14,6 +14,8 @@ crate-type = ["cdylib"]
 workspace = true
 
 [dependencies]
+# Same locked BLAKE3 implementation as datadeft-pow-core.
+blake3 = "1"
 # FFI/scheduling only. No application runtime or infrastructure.
 rustler = { version = "=0.38.0", default-features = false, features = ["nif_version_2_16"] }
 datadeft-auth-token-core = { path = "../../../../crates/datadeft-auth-token-core", version = "0.7.1" } # x-release-please-version

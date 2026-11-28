@@ -10,4 +10,5 @@ defmodule DatadeftAuth.Native do
   # Load failure never selects another crypto implementation.
   def branca_encode(_payload, _key, _timestamp), do: :erlang.nif_error(:nif_not_loaded)
   def branca_decode(_token, _key), do: :erlang.nif_error(:nif_not_loaded)
+  def blake3_hash(_input), do: :erlang.nif_error(:nif_not_loaded)
 end

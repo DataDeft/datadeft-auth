@@ -2,6 +2,6 @@
 //! Minimal BEAM crypto boundary. See ../../../CRYPTO-DEPENDENCIES.md.
 //! No service logic, callbacks, resources, or infrastructure.
 
-mod branca;
+mod crypto;
 
 rustler::init!("Elixir.DatadeftAuth.Native");

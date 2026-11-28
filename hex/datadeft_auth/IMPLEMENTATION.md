@@ -56,9 +56,9 @@ Elixir HTTP client is loopback-only test support, not a production AWS adapter.
 - [ ] Clean native artifact/source-archive consumers.
 - [x] Magic-link grammar, independently drawn selector/verifier, lookup HMACs.
 - [x] Confirm/session body framing, expiry, skew and key windows; bidirectional Rust/Elixir cookie checks.
-- [ ] PoW proof-cookie body and interoperability.
-- [ ] BLAKE3 PoW identity and exact challenge/tag/work formats.
-- [ ] Bidirectional cookie/token/proof verification, tamper and rotation vectors.
+- [x] PoW v1/v2 proof-cookie bodies and bidirectional Rust exchange.
+- [x] BLAKE3 PoW identity and exact challenge/tag/work formats.
+- [x] Bidirectional cookie/token/proof verification, tamper and rotation checks.
 
 No new formats or algorithm substitutions. The owner has approved a tiny Rustler
 crypto wrapper over existing Rust libraries; no native service or generic bridge.
