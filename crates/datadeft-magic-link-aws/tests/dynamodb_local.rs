@@ -24,6 +24,9 @@ use datadeft_magic_link_service::{
 };
 use rand_core::{OsRng, RngCore};
 
+#[path = "support/elixir_races.rs"]
+mod elixir_races;
+
 /// DynamoDB treats the attempt id (the transaction's `ClientRequestToken`) as
 /// idempotent across the whole account for 10 minutes, so every id here is
 /// random, as in production.
@@ -791,6 +794,9 @@ async fn shared_elixir_counters() {
         "compatibility_dormant_id={}",
         dormant.authentication().user_id().as_str()
     );
+
+    elixir_races::distinct_links(&authentication, &lookup, &barrier).await;
+    elixir_races::login_disable(&authentication, &lookup, &barrier, &elixir_user.user_id).await;
 }
 
 /// A storage-key rotation does not split or reset a lifetime budget: nodes on

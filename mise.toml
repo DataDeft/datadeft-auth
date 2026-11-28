@@ -70,13 +70,8 @@ tla spec/tla/Liveness.tla --check-liveness
 """
 
 [tasks.dynamodb-local-test]
-description = "Integration tests against DynamoDB Local (needs Docker)"
-run = """
-docker run --rm -d --name datadeft-dynamodb-local -p 18000:8000 amazon/dynamodb-local -jar DynamoDBLocal.jar -inMemory -sharedDb >/dev/null
-trap 'docker stop datadeft-dynamodb-local >/dev/null' EXIT
-sleep 2
-DYNAMODB_LOCAL_ENDPOINT=http://localhost:18000 cargo test -p datadeft-magic-link-aws --features aws --test dynamodb_local -- --ignored --skip shared_elixir_counters --test-threads 1
-"""
+description = "Rust integration tests against a ready DynamoDB Local (needs Docker)"
+run = "bash hex/datadeft_auth/scripts/dynamodb_compatibility.sh rust"
 
 [tasks.fuzz]
 description = "Fuzz every untrusted-input parser for 60 s each (cargo-fuzz, nightly)"

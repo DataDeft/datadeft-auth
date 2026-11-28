@@ -26,9 +26,9 @@ storage. DynamoDB Local covers read-only landing, atomic confirmation, live
 session checks and revocation, including Rust↔Elixir interoperability on shared
 rows. Plug adds scanner-safe login, live session admission and logout.
 [Independent PoW helpers](POW-INTEGRATION.md) share proof cookies and budgets
-with Rust and use the existing browser client. Administration, production AWS
-IO and native artifact distribution remain incomplete. See
-[the checklist](IMPLEMENTATION.md).
+with Rust and use the existing browser client. See [audited administration](ADMIN-PARITY.md)
+and [signed AWS integration](AWS-INTEGRATION.md) for adapter setup. Live AWS
+acceptance and native artifact distribution remain release gates.
 
 ## Tiny native boundary
 
@@ -40,8 +40,8 @@ Decode alone never establishes freshness, purpose or session validity.
 
 Rustler is build-only; no Rustler application process runs. Optional Plug
 integration uses Jason to decode bounded JSON bodies. Tests also use Jason and
-OTP HTTP against loopback-only DynamoDB Local.
-No production DynamoDB HTTP client is bundled: IO is explicitly injected.
+OTP HTTP against loopback-only DynamoDB Local. Applications can opt into signed
+DynamoDB, SES and Secrets Manager requests using the optional SigV4 dependency.
 
 Source-checkout compilation works today. Precompiled artifacts and clean Hex
 archive/Mix release consumers are not yet implemented or validated; do not publish

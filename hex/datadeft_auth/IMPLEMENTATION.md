@@ -38,14 +38,15 @@ not a completed authentication system.
 - [x] Atomic consume + account + session + index transaction.
 - [x] Cross-language same-challenge consume/create contention and Rust reads of Elixir-created account/session.
 - [x] Distinct-challenge account-creation contention, disable checks and immutable-field binding in DynamoDB Local.
-- [ ] Distinct-challenge account-creation contention across Rust and Elixir.
+- [x] Distinct-challenge account-creation contention across Rust and Elixir.
 - [x] Strongly consistent live session reads, owner watermark checks, and cross-language revocation.
-- [ ] Audited administration, pagination and enable/disable race contracts.
-- [ ] Production AWS client/signing/credential adapter.
-- [ ] SES and Secrets Manager loading/rotation.
+- [x] Audited administration, pagination, stale-enable fencing and mixed-runtime login/disable race.
+- [x] Signed DynamoDB adapter with an app-owned credential provider.
+- [x] SES v2 and Secrets Manager loading/rotation with injected-transport tests.
+- [ ] Live AWS acceptance in a maintainer-owned test account.
 
-The current IO boundary is injected as `{module, state}`. The only concrete
-Elixir HTTP client is loopback-only test support, not a production AWS adapter.
+The IO boundary is injected as `{module, state}`. See [AWS integration](AWS-INTEGRATION.md)
+and [audited administration](ADMIN-PARITY.md) for setup and acceptance scope.
 
 ## 3. Crypto and pure cores
 
@@ -74,7 +75,7 @@ crypto wrapper over existing Rust libraries; no native service or generic bridge
 - [x] Live session validation, logout-specific validation, refresh and revoke.
 - [x] Exact/grouped trusted-edge country pinning.
 - [x] Locale allowlists.
-- [ ] Account/admin queries and audited mutations, including disable/enable safety.
+- [x] Account/admin queries and audited mutations, including disable/enable safety.
 - [x] Independent proof admission and per-solve policy over the shared DynamoDB budget.
 
 ## 5. Plug and delivery

@@ -10,6 +10,7 @@ defmodule DatadeftAuth.Compatibility.DynamoDBTest do
   alias DatadeftAuth.MagicLink.Core.{ConfirmCookie, Email, Lookup, LookupKey, Token}
 
   alias DatadeftAuth.MagicLink.Service.{
+    Admin,
     AuthenticationAttemptId,
     AuthenticationExpectation,
     Challenge,
@@ -197,7 +198,17 @@ defmodule DatadeftAuth.Compatibility.DynamoDBTest do
         other -> flunk("unexpected admission result: #{inspect(other)}")
       end)
 
-    assert {output, 0} = Task.await(rust, 150_000)
+    {output, distinct, disable_actor} =
+      run_cross_node_races(rotating, barrier, rust, lookup_key, initial_session.user_id)
+
+    assert_cross_node_outcomes(
+      rotating,
+      output,
+      distinct,
+      disable_actor,
+      initial_session.user_id
+    )
+
     assert [_, rust_allowed] = Regex.run(~r/compatibility_rust_allowed=(\d+)/, output)
     assert elixir_allowed + String.to_integer(rust_allowed) == 5
     assert [_, rust_committed] = Regex.run(~r/compatibility_rust_committed=(\d+)/, output)
@@ -424,6 +435,70 @@ defmodule DatadeftAuth.Compatibility.DynamoDBTest do
     assert LocalDynamo.request("https://example.test", "UpdateItem", %{}) == {:error, :internal}
   end
 
+  defp run_cross_node_races(store, barrier, rust, lookup_key, disable_user) do
+    distinct = challenge("09", "0a", "distinct@example.test", lookup_key)
+    assert :ok = DynamoDB.put_magic_link_if_absent(store, distinct)
+    command = plan(distinct, "3", "4")
+
+    wait_ready(Path.join(barrier, "distinct-ready"), 1_000, rust)
+    File.write!(Path.join(barrier, "distinct-go"), "")
+    result = DynamoDB.commit_magic_link_authentication(store, command)
+
+    {:ok, actor} = Admin.Actor.new("elixir-test-admin", "mixed runtime race")
+    repo = {DynamoDB.Admin, store}
+    wait_ready(Path.join(barrier, "disable-ready"), 1_000, rust)
+    File.write!(Path.join(barrier, "disable-go"), "")
+    assert {:ok, _} = disable_for_race(repo, disable_user, actor, 3)
+    File.write!(Path.join(barrier, "disable-done"), "")
+
+    assert {output, 0} = Task.await(rust, 150_000)
+    {output, {command, result}, actor}
+  end
+
+  defp disable_for_race(repo, id, actor, attempts) do
+    case Admin.disable_user(repo, id, actor, fn -> {:ok, 175} end) do
+      {:error, :unavailable} when attempts > 1 ->
+        disable_for_race(repo, id, actor, attempts - 1)
+
+      result ->
+        result
+    end
+  end
+
+  defp assert_cross_node_outcomes(store, output, {command, result}, actor, disable_user) do
+    assert [_, rust_first] = Regex.run(~r/compatibility_rust_distinct_created=(\d+)/, output)
+    assert result in [:ok, {:error, :user_conflict}, {:error, :unavailable}]
+    assert if(result == :ok, do: 1, else: 0) + String.to_integer(rust_first) == 1
+
+    assert {:ok, account} = DynamoDB.find_user_for_authentication(store, command.magic_link.email)
+
+    if result != :ok do
+      assert {:ok, %{consumed_at_unix: nil}} =
+               DynamoDB.find_magic_link_for_authentication(
+                 store,
+                 command.magic_link.selector_lookup_hmac
+               )
+
+      existing = %{command | user: {:existing, account.user_id}, attempt_id: attempt_id()}
+      assert :ok = DynamoDB.commit_magic_link_authentication(store, existing)
+    end
+
+    {:ok, rust_sid} = SessionId.parse("sid-" <> String.duplicate("2", 64))
+    assert {:ok, %{user_id: owner}} = DynamoDB.find_session(store, rust_sid, 170)
+    assert {:ok, %{user_id: ^owner}} = DynamoDB.find_session(store, command.session_id, 170)
+    assert owner == account.user_id
+
+    {:ok, raced_sid} = SessionId.parse("sid-" <> String.duplicate("5", 64))
+    assert {:ok, false} = DynamoDB.is_session_owner_active(store, disable_user, 150)
+    assert {:ok, nil} = DynamoDB.find_session(store, raced_sid, 175)
+
+    repo = {DynamoDB.Admin, store}
+    assert :ok = Admin.enable_user(repo, disable_user, actor, fn -> {:ok, 180} end)
+    assert {:ok, false} = DynamoDB.is_session_owner_active(store, disable_user, 150)
+    assert {:ok, true} = DynamoDB.is_session_owner_active(store, disable_user, 180)
+    assert {:ok, nil} = DynamoDB.find_session(store, raced_sid, 180)
+  end
+
   defp assert_request_to_logout(store, lookup_key) do
     now = 150
     versions = {"terms-v1", "privacy-v1"}
@@ -575,7 +650,7 @@ defmodule DatadeftAuth.Compatibility.DynamoDBTest do
   defp wait_ready(_path, 0, rust) do
     case Task.yield(rust, 0) do
       {:ok, {output, status}} -> flunk("Rust exited before the barrier (#{status}):\n#{output}")
-      _ -> flunk("Rust did not reach the shared-budget barrier")
+      _ -> flunk("Rust did not reach the expected compatibility barrier")
     end
   end
 

@@ -35,8 +35,8 @@ accepted current session identifier.
 - [x] Exact challenge/profile attributes and strict decoding.
 - [x] Mixed-language atomic consume/create race on one challenge.
 - [x] Distinct-challenge account creation race in Elixir.
-- [ ] Distinct-challenge cross-language identity contention; remaining record codecs.
-- [ ] Shared session lookup, revocation and administration.
+- [x] Distinct-challenge cross-language identity contention and shared session ownership.
+- [x] Shared session lookup and revocation, with Rust reading Elixir disable/revocation audit events.
 - [x] Shared fixed-window limits and lifetime counters, including a cross-language race.
 - [x] PoW proof/admission policy over the shared lifetime counter, including reissue without replenishment.
 - [x] Previous-key account lookup, conditional migration and paginated email rekeying.
@@ -60,7 +60,10 @@ material only and retain the Rust expiry-plus-cleanup-grace TTL.
 
 The mixed test calls existing Rust repository/service APIs; it does not carry a
 parallel Rust implementation. A shared start barrier races transaction admission
-and lifetime counters, and Rust validates Elixir-written account/session rows.
+and lifetime counters. Distinct links contend on one account identity and the
+losing link can be replanned and consumed under that same identity. Rust also
+races login against Elixir disable and reads the resulting audit and session
+state.
 
 Unit/vector checks do not establish shared-table transaction correctness. Do not
 mark storage interoperability complete until DynamoDB Local race tests pass.

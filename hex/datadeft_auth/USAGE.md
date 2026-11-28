@@ -7,8 +7,9 @@ version tracks the repository's 0.7.x release metadata. Do not add an assumed
 
 The crypto, storage and framework-neutral request, confirmation and session
 services described below run with injected IO. Optional Plug helpers handle the
-magic-link/session HTTP flow; production AWS transport is not bundled yet. Follow
-[IMPLEMENTATION.md](IMPLEMENTATION.md) for the actual acceptance checklist.
+magic-link/session HTTP flow. See [AWS-INTEGRATION.md](AWS-INTEGRATION.md) for
+signed AWS HTTPS, [ADMIN-PARITY.md](ADMIN-PARITY.md) for audited admin operations,
+and [IMPLEMENTATION.md](IMPLEMENTATION.md) for the acceptance checklist.
 
 ## 1. Develop against the full repository checkout
 
@@ -222,7 +223,7 @@ logging exclusion at the app, proxy, and edge before deployment.
 The [independent Bandit example](../examples/bandit_magic_link/README.md) shows
 browser login, logout and shared-client PoW with local-only storage and
 delivery. For app-owned admission, see [independent PoW](POW-INTEGRATION.md).
-Draft PR #45 tracks production transport and the other remaining work.
+Draft PR #45 tracks live AWS acceptance and the other remaining work.
 
 ## Validation
 
