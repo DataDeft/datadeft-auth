@@ -38,12 +38,14 @@ accepted current session identifier.
 - [ ] Distinct-challenge cross-language identity contention; remaining record codecs.
 - [ ] Shared session lookup, revocation and administration.
 - [x] Shared fixed-window limits and lifetime counters, including a cross-language race.
-- [ ] Full PoW proof/admission policy over the shared counters.
+- [x] PoW proof/admission policy over the shared lifetime counter, including reissue without replenishment.
 - [x] Previous-key account lookup, conditional migration and paginated email rekeying.
 - [ ] Full keyring rotation and rolling-deployment flows.
 - [x] Magic-link grammar and lookup HMACs.
 - [ ] Branca/Base62, cookie framing and key derivation.
-- [ ] PoW challenge/proof/browser interoperability.
+- [x] Bidirectional PoW challenge and v1/v2 proof-cookie exchange.
+- [x] Shared browser client and PoW admission in the Bandit Chromium smoke.
+- [ ] Browser interoperability across Rust and Elixir servers.
 - [ ] Locale and country policy.
 - [ ] HTTP parsing, cookie policy, CSRF and refusal behavior.
 

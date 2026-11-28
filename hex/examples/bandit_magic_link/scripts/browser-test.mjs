@@ -107,12 +107,48 @@ try {
   const page = await human.newPage();
   const scannerPage = await scanner.newPage();
 
-  phase = "request a link in the browser";
+  phase = "solve real PoW with the shared browser worker and request a link";
   await page.goto(base);
   await page.getByLabel("Accept the demo terms").check();
   await page.getByLabel("Accept the demo privacy policy").check();
-  await page.getByRole("button", { name: "Request sign-in link" }).click();
+  const requestButton = page.getByRole("button", { name: "Request sign-in link" });
+  const requestRoute = base + "/auth/magic-link/request";
+  const validateRoute = base + "/auth/pow/validate";
+  await foreignForm(human, foreign, base + "/auth/pow/create");
+  const waitForSolve = () => page.waitForResponse((r) => r.url() === validateRoute && r.status() === 204);
+
+  const [required] = await Promise.all([
+    page.waitForResponse((r) => r.url() === requestRoute && r.status() === 401),
+    waitForSolve(),
+    requestButton.click(),
+  ]);
+  check((await required.headerValue("www-authenticate")) === "DD-PoW", "wrong PoW challenge scheme");
   await page.getByText("Request accepted.", { exact: false }).waitFor();
+  const proof = (await human.cookies()).find((c) => c.name === "dd_pow");
+  check(proof?.httpOnly && proof.path === "/" && proof.sameSite === "Lax", "proof cookie policy was wrong");
+
+  phase = "spend the proof budget and solve a fresh challenge after exhaustion";
+  const [second, exhausted, scheme] = await page.evaluate(async () => {
+    const submit = () =>
+      fetch("/auth/magic-link/request", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          email: "alice@example.test",
+          terms_accepted: true,
+          privacy_accepted: true,
+        }),
+      });
+
+    const second = await submit();
+    const exhausted = await submit();
+    return [second.status, exhausted.status, exhausted.headers.get("www-authenticate")];
+  });
+  check(second === 200 && exhausted === 401 && scheme === "DD-PoW", "proof budget did not enforce two admissions");
+  await Promise.all([waitForSolve(), requestButton.click()]);
+  await page.getByText("Request accepted.", { exact: false }).waitFor();
+  const refreshed = (await human.cookies()).find((c) => c.name === "dd_pow");
+  check(refreshed?.value && refreshed.value !== proof.value, "the fresh solve did not replace the exhausted proof");
   check(((await stat(mailbox)).mode & 0o777) === 0o600, "mailbox is not private");
   const link = (await readFile(mailbox, "utf8")).trim();
   const parsed = new URL(link);
@@ -181,14 +217,19 @@ try {
   await foreignForm(human, foreign, base + "/auth/logout");
   check((await page.reload()).status() === 200, "foreign form ended the session");
   await Promise.all([page.waitForURL(base + "/"), page.getByRole("button", { name: "Sign out" }).click()]);
-  check(!(await human.cookies()).some((c) => c.name === "dd_session"), "logout did not clear the cookie");
+  const afterLogout = await human.cookies();
+  check(!afterLogout.some((c) => c.name === "dd_session"), "logout did not clear the cookie");
+  check(
+    afterLogout.some((c) => c.name === "dd_pow" && c.value === refreshed.value),
+    "logout changed the independent PoW proof",
+  );
   const revoked = await fetch(base + "/me", { headers: { cookie: `dd_session=${session.value}` } });
   check(
     revoked.status === 401 && revoked.headers.get("www-authenticate") === "DD-Session",
     "saved cookie still authenticated after logout",
   );
 
-  console.log("Bandit + Chromium: scanner, confirmation, protected page, replay and logout passed.");
+  console.log("Bandit + Chromium: shared PoW, budget exhaustion, scanner-safe sign-in, replay and logout passed.");
 } catch (error) {
   // Browser protocol errors may include request URLs or headers. Do not dump
   // them (or screenshots/HAR files) even for this synthetic demo.

@@ -10,14 +10,13 @@ for release yet.** This is a feature-completeness decision, not a CI failure.
 - It includes foundation commits through `211b3e3`, originally pushed to `main`.
   The owner approved moving all 0.8 work into #45 before resetting `main` to the
   pre-0.8 baseline (`ad09ae8`) plus the unrelated URL security fix (`e4ce914`).
-  The original 0.8 commits remain intact and reachable on `feat/elixir-0.8`.
-- At this assessment, the open release PR is
-  [#44, release 0.7.1](https://github.com/DataDeft/datadeft-auth/pull/44), **not 0.8.0**.
-- The latest published repository release is 0.7.0. Package/workspace version
-  stays aligned at 0.7.0 until the approved release process prepares a bump.
-- No 0.8.0 Hex release or native precompiled distribution has been published by
-  this work. A future release PR must be created through the release process,
-  after implementation acceptance; do not rename #44 to imply readiness.
+  `feat/elixir-0.8` now carries that work rebased onto the 0.7.1 baseline.
+- [#44](https://github.com/DataDeft/datadeft-auth/pull/44) merged the 0.7.1
+  baseline to main. The owner chose not to publish 0.7.1 to registries; 0.8.0
+  is the next intended registry release. Preview package metadata follows
+  main's 0.7.1 version until the final release process prepares the bump.
+- No 0.8.0 Hex release or native precompiled distribution has been published.
+  Prepare the 0.8.0 release PR only after implementation acceptance.
 
 ## Verification evidence
 
@@ -46,8 +45,9 @@ session reads and revocation.
 
 The [Bandit example](../examples/bandit_magic_link/README.md) also passed a
 real Chromium smoke for scanner opens, cross-origin form rejection, explicit
-confirmation, replay rejection, and logout. That check uses isolated local
-storage and delivery, not production AWS or the shared browser PoW client.
+confirmation, replay rejection, and logout. The PoW increment exercises the real shared
+browser client, including exhausting a proof and solving again. This demo
+still uses isolated local storage and delivery, not production AWS.
 
 The documented email/Branca examples were executed successfully. The foundation
 also has exact Rust vectors, crypto tamper/canonicality tests, atomic transaction
@@ -59,10 +59,10 @@ can actually be used now, and [IMPLEMENTATION.md](IMPLEMENTATION.md) for details
 | Area | Still required |
 | --- | --- |
 | Cookie/crypto parity | Confirm/session interop, rotating keyrings, PoW challenge/transcript parity, and bidirectional v1/v2 proof-cookie exchange pass; these low-level checks do not establish admission |
-| Authentication services | Request/locale, scanner-safe landing/flow state/confirmation, session validation/refresh/revoke and country policy are implemented; independent proof admission remains |
+| Authentication services | Request/locale, scanner-safe landing/confirmation, session validation/refresh/revoke, country policy, and independent proof admission are implemented. The mixed DynamoDB gate checks that both languages spend one budget and a reissued proof cannot reset it. |
 | Repository/admin behavior | Shared session reads/revocation pass; audited administration, enable/disable race safety and distinct-challenge cross-language account-creation contention remain |
 | Production AWS | DynamoDB transport/signing/credentials/error mapping, SES and Secrets Manager integration |
-| HTTP/application delivery | Plug magic-link/session helpers and the local Bandit example are implemented. Shared browser PoW client, independent proof middleware and full cross-language browser interoperability remain |
+| HTTP/application delivery | Plug magic-link/session and independent PoW helpers are implemented. Bandit uses the shared browser client. A browser run spanning both Rust and Elixir servers still remains. |
 | Native distribution | Checksummed precompiled artifacts, clean archive consumers and source-build fallback without broken repository-relative Cargo paths |
 | Acceptance/release | Independent security/API review, full final verification, supported artifact matrix, version/release metadata and release notes |
 

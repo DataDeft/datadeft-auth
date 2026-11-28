@@ -75,16 +75,16 @@ crypto wrapper over existing Rust libraries; no native service or generic bridge
 - [x] Exact/grouped trusted-edge country pinning.
 - [x] Locale allowlists.
 - [ ] Account/admin queries and audited mutations, including disable/enable safety.
-- [ ] Independent proof admission and per-solve policy.
+- [x] Independent proof admission and per-solve policy over the shared DynamoDB budget.
 
 ## 5. Plug and delivery
 
 - [x] Magic-link/session body, header and cookie parsing, with fixed refusal bodies.
 - [x] Cookie defaults/clearing, same-origin POST/CSRF, fixed redirects and safe headers.
 - [x] Standalone Bandit login/logout example with loopback-only demo storage and delivery.
-- [ ] Independent Plug PoW middleware using the shared lifetime budget.
-- [ ] Wire the one shared browser client into the Bandit example for PoW.
-- [ ] Browser interoperability across Rust/Elixir and PoW; the example has its own Chromium smoke test.
+- [x] Independent Plug PoW helpers for challenge creation, validation and budgeted admission.
+- [x] The shared browser client in Bandit: Chromium solves, exhausts a budget and solves again.
+- [ ] Browser/HTTP tests spanning Rust and Elixir servers; low-level Rust/Elixir PoW and cookie exchange passes.
 - [x] Current source-build Linux/BEAM CI matrix (four jobs at `4dea18f`).
 - [ ] Supported precompiled artifact matrix and clean consumer archive/release tests.
 - [ ] Independent security/API review and full verification before merge.

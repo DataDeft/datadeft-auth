@@ -24,15 +24,17 @@ mise run elixir-verify
 The framework-neutral request-to-logout flow runs with injected delivery and
 storage. DynamoDB Local covers read-only landing, atomic confirmation, live
 session checks and revocation, including Rust↔Elixir interoperability on shared
-rows. Plug adds scanner-safe login, live session admission and logout. PoW,
-administration and production AWS IO remain incomplete. See
+rows. Plug adds scanner-safe login, live session admission and logout.
+[Independent PoW helpers](POW-INTEGRATION.md) share proof cookies and budgets
+with Rust and use the existing browser client. Administration, production AWS
+IO and native artifact distribution remain incomplete. See
 [the checklist](IMPLEMENTATION.md).
 
 ## Tiny native boundary
 
-Exactly two native operations initially: production Branca encode and decode.
-The wrapper delegates to `datadeft-auth-token-core`; it contains no authentication
-service, infrastructure, solver or custom cipher. Inputs are bounded in Elixir
+Three bounded native operations: production Branca encode/decode and BLAKE3.
+The wrapper reuses the existing Rust crypto implementations. It contains no
+authentication service, infrastructure, solver or custom cipher. Inputs are bounded in Elixir
 and Rust, calls run on dirty CPU schedulers, and encoding uses OS entropy.
 Decode alone never establishes freshness, purpose or session validity.
 

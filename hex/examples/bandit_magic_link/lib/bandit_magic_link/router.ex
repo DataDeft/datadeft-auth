@@ -5,8 +5,10 @@ defmodule BanditMagicLink.Router do
   import Plug.Conn
   alias DatadeftAuth.MagicLink.Core.Email
   alias DatadeftAuth.MagicLink.Plug, as: Web
+  alias DatadeftAuth.PoW.Plug, as: PoW
 
-  @static_csp "default-src 'none'; script-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+  @static_csp "default-src 'none'; script-src 'self'; worker-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+  @client_files ["protect.js", "protect-worker.js"]
 
   @request_page """
   <!doctype html>
@@ -14,7 +16,7 @@ defmodule BanditMagicLink.Router do
     <head>
       <meta charset="utf-8">
       <title>datadeft-auth Bandit demo</title>
-      <script src="/request.js" defer></script>
+      <script src="/request.js" type="module"></script>
     </head>
     <body>
       <main>
@@ -33,13 +35,22 @@ defmodule BanditMagicLink.Router do
   """
 
   @request_script """
+  import { protectedFetch } from "/dd-protect/protect.js";
+
+  const protection = {
+    createUrl: "/auth/pow/create",
+    validateUrl: "/auth/pow/validate",
+    workerUrl: "/dd-protect/protect-worker.js",
+    workerCount: 1
+  };
+
   const form = document.getElementById("request");
   const status = document.getElementById("status");
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     status.textContent = "Requesting link…";
     try {
-      const response = await fetch("/auth/magic-link/request", {
+      const response = await protectedFetch("/auth/magic-link/request", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
@@ -47,7 +58,7 @@ defmodule BanditMagicLink.Router do
           terms_accepted: form.elements.terms_accepted.checked,
           privacy_accepted: form.elements.privacy_accepted.checked
         })
-      });
+      }, protection);
       status.textContent = response.ok
         ? "Request accepted. Open the private local mailbox to continue."
         : "The request could not be completed.";
@@ -116,8 +127,18 @@ defmodule BanditMagicLink.Router do
 
   defp route("GET", [], conn, _), do: static(conn, "text/html", @request_page)
   defp route("GET", ["request.js"], conn, _), do: static(conn, "text/javascript", @request_script)
-  defp route("POST", ["auth", "magic-link", "request"], conn, web), do: Web.request(conn, web)
-  defp route("GET", ["auth", "magic-link", "open"], conn, web), do: Web.open(conn, web)
+
+  defp route("GET", ["dd-protect", file], conn, _) when file in @client_files,
+    do: client_file(conn, file)
+
+  defp route("POST", ["auth", "pow", "create"], conn, %{pow: pow}), do: PoW.create(conn, pow)
+  defp route("POST", ["auth", "pow", "validate"], conn, %{pow: pow}), do: PoW.validate(conn, pow)
+
+  defp route("POST", ["auth", "magic-link", "request"], conn, config),
+    do: request_link(conn, config)
+
+  defp route("GET", ["auth", "magic-link", "open"], conn, %{magic_link: web}),
+    do: Web.open(conn, web)
 
   defp route("GET", ["auth", "magic-link", "confirm"], conn, _),
     do: static(conn, "text/html", @confirm_page)
@@ -125,16 +146,41 @@ defmodule BanditMagicLink.Router do
   defp route("GET", ["auth", "magic-link", "confirm.js"], conn, _),
     do: static(conn, "text/javascript", @confirm_script)
 
-  defp route("GET", ["auth", "magic-link", "flow-state"], conn, web),
+  defp route("GET", ["auth", "magic-link", "flow-state"], conn, %{magic_link: web}),
     do: Web.flow_state(conn, web)
 
-  defp route("POST", ["auth", "magic-link", "consume"], conn, web), do: Web.confirm(conn, web)
-  defp route("GET", ["auth", "magic-link", "complete"], conn, web), do: me(conn, web)
-  defp route("GET", ["me"], conn, web), do: me(conn, web)
-  defp route("POST", ["auth", "logout"], conn, web), do: Web.logout(conn, web)
+  defp route("POST", ["auth", "magic-link", "consume"], conn, %{magic_link: web}),
+    do: Web.confirm(conn, web)
+
+  defp route("GET", ["auth", "magic-link", "complete"], conn, %{magic_link: web}),
+    do: me(conn, web)
+
+  defp route("GET", ["me"], conn, %{magic_link: web}), do: me(conn, web)
+  defp route("POST", ["auth", "logout"], conn, %{magic_link: web}), do: Web.logout(conn, web)
 
   defp route(_, _, conn, _),
     do: conn |> Web.security_headers() |> send_resp(404, "Not found.")
+
+  defp request_link(conn, %{origin: origin, magic_link: web, pow: pow}) do
+    if get_req_header(conn, "origin") == [origin] and
+         get_req_header(conn, "sec-fetch-site") in [[], ["same-origin"]] do
+      case PoW.admit(conn, pow) do
+        {:ok, conn, _proof} -> Web.request(conn, web)
+        {:error, conn} -> conn
+      end
+    else
+      conn |> Web.security_headers() |> send_resp(400, "Invalid request.")
+    end
+  end
+
+  defp client_file(conn, file) do
+    path = Application.app_dir(:bandit_magic_link, "priv/dd_protect/" <> file)
+
+    case File.read(path) do
+      {:ok, code} -> static(conn, "text/javascript", code)
+      {:error, _} -> conn |> Web.security_headers() |> send_resp(503, "Demo assets unavailable.")
+    end
+  end
 
   defp static(conn, type, body) do
     conn

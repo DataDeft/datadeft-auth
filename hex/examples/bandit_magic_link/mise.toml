@@ -12,8 +12,18 @@ description = "Check formatting and compile the standalone Bandit consumer"
 depends = ["fmt-check"]
 run = "mix compile --warnings-as-errors"
 
+[tasks.assets]
+description = "Build and stage the one shared browser PoW client"
+run = """
+mise -C ../../../packages/dd-protect-client run install
+mise -C ../../../packages/dd-protect-client run build
+mkdir -p priv/dd_protect
+cp ../../../packages/dd-protect-client/dist/protect.js ../../../packages/dd-protect-client/dist/protect-worker.js priv/dd_protect/
+"""
+
 [tasks.serve]
 description = "Start the loopback-only example on PORT (default 4000)"
+depends = ["assets"]
 run = "mix run --no-halt"
 
 [tasks.browser-lock]
@@ -27,5 +37,6 @@ npx --no-install playwright install chromium --only-shell
 """
 
 [tasks.browser-test]
-description = "Start Bandit and test confirmation and logout in Chromium"
+description = "Start Bandit and test PoW, confirmation and logout in Chromium"
+depends = ["assets"]
 run = "node scripts/browser-test.mjs"

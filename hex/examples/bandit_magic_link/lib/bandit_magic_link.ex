@@ -6,6 +6,7 @@ defmodule BanditMagicLink do
   alias DatadeftAuth.MagicLink.Core.LookupKey
   alias DatadeftAuth.MagicLink.Plug, as: Web
   alias DatadeftAuth.MagicLink.Service.{Flow, Request, Session}
+  alias DatadeftAuth.PoW
   alias DatadeftAuth.Token.Keyring
 
   @impl true
@@ -71,8 +72,19 @@ defmodule BanditMagicLink do
          {:ok, session} <- Keyring.new(:session, [slot("demo_session", mint_until, 2_592_000)]),
          {:ok, request} <- Request.new(lookup, consent, io),
          {:ok, flow} <- Flow.new(lookup, {confirm, session}, consent, io),
-         {:ok, sessions} <- Session.new(session, repo, clock) do
-      Web.new(origin, request, flow, sessions, insecure_local: true)
+         {:ok, sessions} <- Session.new(session, repo, clock),
+         {:ok, web} <- Web.new(origin, request, flow, sessions, insecure_local: true),
+         {:ok, pow} <- build_pow(origin, repo, mint_until) do
+      {:ok, %{magic_link: web, pow: pow, origin: origin}}
+    end
+  end
+
+  defp build_pow(origin, repo, mint_until) do
+    with {:ok, secret} <- PoW.Secret.new(:crypto.strong_rand_bytes(32)),
+         {:ok, ring} <- Keyring.new(:pow_proof, [slot("demo_pow", mint_until, 86_400)]),
+         # Low difficulty and a small budget keep the loopback demo snappy.
+         {:ok, policy} <- PoW.Policy.new(2, 2) do
+      PoW.Plug.new(origin, secret, policy, ring, repo, insecure_local: true)
     end
   end
 

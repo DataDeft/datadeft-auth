@@ -1,9 +1,9 @@
 # Using the Elixir 0.8 work in progress
 
-**Development preview, not a complete login library yet.** The latest published
-repository release is Rust 0.7.0; this native Elixir 0.8 implementation is not a
-published Hex release. Its preview package version tracks the repository's
-0.7.x release metadata. Do not add an assumed `~> 0.8` Hex dependency yet.
+**Development preview, not a production login library yet.** This native
+Elixir 0.8 implementation is not a published Hex release. Its preview package
+version tracks the repository's 0.7.x release metadata. Do not add an assumed
+`~> 0.8` Hex dependency yet.
 
 The crypto, storage and framework-neutral request, confirmation and session
 services described below run with injected IO. Optional Plug helpers handle the
@@ -220,9 +220,9 @@ full connection, URL query, body, or cookie and response headers. Apply this
 logging exclusion at the app, proxy, and edge before deployment.
 
 The [independent Bandit example](../examples/bandit_magic_link/README.md) shows
-browser login and logout with local-only storage and delivery. It has no PoW,
-production transport or deployment configuration. Draft PR #45 tracks the
-remaining work.
+browser login, logout and shared-client PoW with local-only storage and
+delivery. For app-owned admission, see [independent PoW](POW-INTEGRATION.md).
+Draft PR #45 tracks production transport and the other remaining work.
 
 ## Validation
 
@@ -236,5 +236,5 @@ mise -C hex/datadeft_auth run native-release-smoke
 ```
 
 No release is published by these tasks. Precompiled artifacts, clean archive
-consumers, shared-browser PoW integration and independent security review remain
-release acceptance gates.
+consumers, cross-language browser/HTTP coverage and independent security
+review remain release acceptance gates.

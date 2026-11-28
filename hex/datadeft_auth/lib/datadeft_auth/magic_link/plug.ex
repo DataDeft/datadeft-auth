@@ -16,8 +16,10 @@ if Code.ensure_loaded?(Plug.Conn) do
     alias DatadeftAuth.MagicLink.Plug.{Config, Input}
     alias DatadeftAuth.MagicLink.Service.{Flow, Request, Session, SessionRecord}
 
-    @bad_request ~s({"error":"bad_request","message":"Invalid request."})
-    @unavailable ~s({"error":"unavailable","message":"The service is temporarily unavailable. Try again later."})
+    alias DatadeftAuth.Plug.Refusal
+
+    @bad_request Refusal.bad_request()
+    @unavailable Refusal.unavailable()
     @unauthorized ~s({"error":"unauthorized","message":"Sign in again."})
     @confirm "dd_auth_confirm"
     @session "dd_session"

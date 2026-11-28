@@ -2,3 +2,4 @@
 /deps/
 /node_modules/
 /erl_crash.dump
+/priv/dd_protect/

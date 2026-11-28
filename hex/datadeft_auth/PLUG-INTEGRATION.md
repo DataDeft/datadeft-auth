@@ -18,9 +18,10 @@ transport or a PoW replacement.
    mount routes, render HTML, choose their fixed redirects and configure a
    canonical public origin. A single Bandit consumer demonstrates redirect
    landing, flow state, confirmation, protected pages and logout on loopback
-   using isolated in-memory state and a private development mailbox file. PoW
-   will plug in independently with the existing shared browser client; it is
-   not mocked here. No database schema, wire-token or native changes.
+   using isolated in-memory state and a private development mailbox file.
+   [Independent PoW](POW-INTEGRATION.md) now uses the existing shared browser
+   client in the same example. The magic-link adapter does not own the proof
+   cookie or change the database schema or token framing.
 5. **Cost:** optional Plug dependency (floor 1.20.4, supporting Elixir 1.16;
    Hex reports no advisories for 1.20.4 at selection); existing Jason is also
    needed at runtime to decode the bounded JSON body and reject duplicate keys.

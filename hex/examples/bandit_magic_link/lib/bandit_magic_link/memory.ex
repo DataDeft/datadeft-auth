@@ -2,6 +2,7 @@ defmodule BanditMagicLink.Memory do
   @moduledoc false
   alias DatadeftAuth.MagicLink.Core.Lookup
   alias DatadeftAuth.MagicLink.Service.{SessionRecord, User}
+  @behaviour DatadeftAuth.PoW.ProofBudget
 
   # Demo-only, single-node repository. All mutations are serialized; there is
   # no persistence, TTL sweeping, key rotation, or production admin support.
@@ -10,7 +11,7 @@ defmodule BanditMagicLink.Memory do
   end
 
   def start_link do
-    Agent.start_link(fn -> %{challenges: %{}, users: %{}, sessions: %{}, rate: %{}} end,
+    Agent.start_link(fn -> %{challenges: %{}, users: %{}, sessions: %{}, rate: %{}, pow: %{}} end,
       name: __MODULE__
     )
   end
@@ -24,6 +25,19 @@ defmodule BanditMagicLink.Memory do
       if count < limit,
         do: {{:ok, :allowed}, put_in(state.rate[bucket], count + 1)},
         else: {{:ok, :denied}, state}
+    end)
+  end
+
+  @impl true
+  def spend(agent, tid, limit, expires, now) do
+    Agent.get_and_update(agent, fn state ->
+      case Map.get(state.pow, tid, {0, expires}) do
+        {count, pinned_expiry} when count < limit and pinned_expiry > now ->
+          {{:ok, :spent}, put_in(state.pow[tid], {count + 1, pinned_expiry})}
+
+        _ ->
+          {{:ok, :exhausted}, state}
+      end
     end)
   end
 
