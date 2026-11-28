@@ -60,7 +60,7 @@ can actually be used now, and [IMPLEMENTATION.md](IMPLEMENTATION.md) for details
 | --- | --- |
 | Cookie/crypto parity | Confirm/session interop, rotating keyrings, PoW challenge/transcript parity, and bidirectional v1/v2 proof-cookie exchange pass; these low-level checks do not establish admission |
 | Authentication services | Request/locale, scanner-safe landing/confirmation, session validation/refresh/revoke, country policy, and independent proof admission are implemented. The mixed DynamoDB gate checks that both languages spend one budget and a reissued proof cannot reset it. |
-| Repository/admin behavior | Shared session reads/revocation pass; audited administration, enable/disable race safety and distinct-challenge cross-language account-creation contention remain |
+| Repository/admin behavior | Audited administration, re-enable fencing and revocation after partial failure pass DynamoDB Local checks. Mixed-language login/disable and distinct-challenge account creation races remain. |
 | Production AWS | Signed DynamoDB requests pass the shared local suite; SES and Secrets Manager pass injected-transport checks. Live AWS acceptance is still required. |
 | HTTP/application delivery | Plug magic-link/session and independent PoW helpers are implemented. Bandit uses the shared browser client. A browser run spanning both Rust and Elixir servers still remains. |
 | Native distribution | Checksummed precompiled artifacts, clean archive consumers and source-build fallback without broken repository-relative Cargo paths |
