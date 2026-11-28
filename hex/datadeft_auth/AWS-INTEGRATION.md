@@ -32,6 +32,13 @@ Add `{:aws_signature, "~> 0.4.3"}` to the application's dependencies. Use
 provider returning `DatadeftAuth.AWS.Credentials.new/3`. The app owns
 refreshing role credentials. Never log credential values or wire traffic.
 
+The built-in OTP HTTPS transport requires inets 9.6.1 or later (OTP 28.4.1
+includes it). Older inets can silently replay authenticated POSTs on
+`503 Retry-After`; the built-in transport refuses to run there. On an older
+runtime, supply an application-managed `transport:` that verifies TLS peer
+and hostname and does not retry or follow redirects. This requirement applies
+only to the signed AWS client, not to the rest of the library.
+
 - Pass `{DatadeftAuth.AWS.DynamoDB.SignedClient, client}` to
   `DatadeftAuth.AWS.DynamoDB.new/3`.
 - Use `DatadeftAuth.AWS.SES.new/4` with the app's sender and renderer.

@@ -21,15 +21,15 @@ defmodule DatadeftAuth.AWS.Client do
   @doc """
   Configure a standard AWS endpoint in the supplied region. The optional
   `:transport` and `:clock` are injection points for tests or a caller-managed
-  HTTPS client. A custom transport must enforce TLS peer/hostname validation
-  and must not follow redirects or log credentials or payloads.
+  HTTPS client. The default needs OTP inets >= 9.6.1 to disable automatic
+  retries. On older OTP pass a custom transport that enforces TLS peer/hostname
+  validation and does not retry, follow redirects or log credentials or payloads.
   """
   @spec new(binary(), provider(), keyword()) :: {:ok, t()} | {:error, atom()}
   def new(region, provider, opts \\ []) do
     with true <- region?(region) and is_function(provider, 0) and Keyword.keyword?(opts),
-         {:ok, opts} <-
-           Keyword.validate(opts, transport: &HTTPS.post/3, clock: &DateTime.utc_now/0),
-         transport when is_function(transport, 3) <- opts[:transport],
+         {:ok, opts} <- Keyword.validate(opts, transport: nil, clock: &DateTime.utc_now/0),
+         {:ok, transport} <- transport(opts[:transport]),
          clock when is_function(clock, 0) <- opts[:clock],
          true <- Code.ensure_loaded?(:aws_signature) do
       {:ok,
@@ -38,6 +38,13 @@ defmodule DatadeftAuth.AWS.Client do
       _ -> {:error, :invalid_config}
     end
   end
+
+  defp transport(nil) do
+    if HTTPS.supported?(), do: {:ok, &HTTPS.post/3}, else: {:error, :invalid_config}
+  end
+
+  defp transport(transport) when is_function(transport, 3), do: {:ok, transport}
+  defp transport(_), do: {:error, :invalid_config}
 
   @doc false
   def post(%__MODULE__{} = client, service, target, input) when is_map(input) do

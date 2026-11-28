@@ -1,9 +1,24 @@
 defmodule DatadeftAuth.AWS.HTTPS do
   @moduledoc false
 
-  # Calls only fixed AWS HTTPS endpoints from the signed client. No redirects
-  # or automatic replay of an authenticated POST, including on a timeout.
+  # Older inets transparently repeats a POST after 503 + Retry-After and
+  # does not expose an option to disable it. 9.6.1 is the verified floor.
+  def supported? do
+    with version when is_list(version) <- Application.spec(:inets, :vsn),
+         {:ok, version} <- Version.parse(List.to_string(version)) do
+      Version.compare(version, "9.6.1") != :lt
+    else
+      _ -> false
+    end
+  end
+
   def post("https://" <> _ = url, headers, body) do
+    if supported?(), do: https_post(url, headers, body), else: {:error, :unavailable}
+  end
+
+  def post(_, _, _), do: {:error, :unavailable}
+
+  defp https_post(url, headers, body) do
     {{"content-type", type}, headers} = List.keytake(headers, "content-type", 0)
     headers = Enum.map(headers, fn {k, v} -> {String.to_charlist(k), String.to_charlist(v)} end)
     request = {String.to_charlist(url), headers, String.to_charlist(type), body}
@@ -17,8 +32,11 @@ defmodule DatadeftAuth.AWS.HTTPS do
     case :httpc.request(
            :post,
            request,
-           [timeout: 10_000, connect_timeout: 3_000, autoredirect: false, ssl: ssl],
-           body_format: :binary
+           [timeout: 10_000, connect_timeout: 3_000, autoredirect: false, autoretry: 0, ssl: ssl],
+           # httpc opens a dedicated non-persistent connection when per-request
+           # socket options are set. Do not queue authenticated POSTs on pooled sockets.
+           body_format: :binary,
+           socket_opts: [nodelay: true]
          ) do
       {:ok, {{_, status, _}, headers, response}} ->
         headers =
@@ -32,6 +50,4 @@ defmodule DatadeftAuth.AWS.HTTPS do
         {:error, :unavailable}
     end
   end
-
-  def post(_, _, _), do: {:error, :unavailable}
 end

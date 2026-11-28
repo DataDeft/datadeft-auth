@@ -73,6 +73,29 @@ defmodule DatadeftAuth.AWS.ClientTest do
     end
   end
 
+  test "default HTTPS refuses OTP releases whose HTTP client cannot disable POST replay", ctx do
+    version = :inets |> Application.spec(:vsn) |> List.to_string()
+
+    expected =
+      case Version.parse(version) do
+        {:ok, parsed} ->
+          if Version.compare(parsed, "9.6.1") == :lt,
+            do: {:error, :invalid_config},
+            else: {:ok, :client}
+
+        :error ->
+          {:error, :invalid_config}
+      end
+
+    result =
+      case Client.new("eu-central-1", ctx.credentials) do
+        {:ok, _} -> {:ok, :client}
+        error -> error
+      end
+
+    assert result == expected
+  end
+
   test "bad providers fail closed and never attempt transport; input is a fixed API", ctx do
     transporter = fn _, _, _ -> flunk("must not send") end
     {:ok, client} = client(fn -> raise "secret provider raised" end, transporter)
