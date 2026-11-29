@@ -19,7 +19,7 @@ not a completed authentication system.
 - [x] Shared synthetic vectors asserted by Rust and Elixir.
 - [x] Root compatibility gate and shared-table CI task.
 - [x] Remove obsolete Port membership/tasks/release checks.
-- [ ] Complete workflow and wire/storage-format inventory.
+- [x] [Workflow and wire/storage-format inventory](../../spec/compatibility/CONTRACTS.md) for the approved 0.8 scope.
 - [x] Verified clean source-archive and consumer Mix release gates.
 
 ## 2. Shared DynamoDB data (first priority)
@@ -85,7 +85,8 @@ Rustler bridge; the Hex package has no project-owned native code.
 - [x] Standalone Bandit login/logout example with loopback-only demo storage and delivery.
 - [x] Independent Plug PoW helpers for challenge creation, validation and budgeted admission.
 - [x] The shared browser client in Bandit: Chromium solves, exhausts a budget and solves again.
-- [ ] Browser/HTTP tests spanning Rust and Elixir servers; low-level Rust/Elixir PoW and cookie exchange passes.
+- [ ] Browser/HTTP tests spanning Rust and Elixir servers, including a rolling-key workflow;
+  focused key rotation, shared-table counters and low-level exchange pass.
 - [x] Linux/BEAM CI matrix runs package tests and the exact Hex archive smoke
   without Rust. See [release readiness](RELEASE-READINESS.md) for run evidence.
 - [ ] Independent security/API review and full verification before merge.

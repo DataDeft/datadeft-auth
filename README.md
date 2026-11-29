@@ -4,9 +4,11 @@ Reusable Rust authentication libraries: proof-of-work (PoW), encrypted session
 tokens, and scanner-safe magic-link login. Small, deterministic, IO-free cores
 plus optional framework and cloud adapters.
 
-**Status:** pre-1.0. The crates are on crates.io, the TypeScript client on
-npm and the Elixir package on Hex; [CHANGELOG.md](CHANGELOG.md) lists
-releases.
+**Status:** pre-1.0. The Rust crates are on crates.io and the TypeScript client
+is on npm. The Elixir 0.8 package is an unpublished preview. See the
+[release history](CHANGELOG.md).
+
+[Crates](#crates) · [Hex](#hex)
 
 ## What this is
 
@@ -49,7 +51,7 @@ and a same-origin `POST` confirms it. There is no raw consume alternative. See
 The adapters are siblings. Neither adapter depends on the other. See
 [architecture.md](docs/architecture.md) for the dependency graph.
 
-## Native Elixir
+## Hex
 
 The [Elixir package](hex/datadeft_auth/README.md) implements the Rust-compatible
 magic-link, session, PoW and shared DynamoDB flows without a separate process.

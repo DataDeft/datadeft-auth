@@ -1,7 +1,8 @@
 # Rust / Elixir compatibility contract
 
-Reference: Rust 0.7.0. All fixture inputs are synthetic public test material,
-never credentials or production/customer data.
+Reference: the Rust 0.7 contract, including the approved logout correction in
+PR #45. See the [workflow, wire and storage inventory](CONTRACTS.md). All
+fixture inputs are synthetic public material, never production data.
 
 Run `mise run compatibility-test` from the repository root. It requires Rust and
 Elixir to exercise both reference implementations. The Hex package itself
@@ -26,7 +27,7 @@ accepted current session identifier.
 
 ## Parity checklist
 
-- [ ] All public Rust workflows inventoried.
+- [x] [Public workflows, wire formats and storage shapes in the approved 0.8 scope](CONTRACTS.md).
 - [x] Storage HMAC and lifetime-counter keys.
 - [x] Email normalization.
 - [x] Elixir resolves the same account/profile created by Rust.
@@ -39,14 +40,16 @@ accepted current session identifier.
 - [x] Shared fixed-window limits and lifetime counters, including a cross-language race.
 - [x] PoW proof/admission policy over the shared lifetime counter, including reissue without replenishment.
 - [x] Previous-key account lookup, conditional migration and paginated email rekeying.
-- [ ] Full keyring rotation and rolling-deployment flows.
+- [x] Keyring rotation, verify-only slots, and previous PoW secret in focused tests.
+- [ ] Full mixed-runtime rolling-key workflow over HTTP.
 - [x] Magic-link grammar and lookup HMACs.
-- [ ] Branca/Base62, cookie framing and key derivation.
+- [x] Branca/Base62, cookie framing, purpose/key-ID derivation and bidirectional cookie exchange.
 - [x] Bidirectional PoW challenge and v1/v2 proof-cookie exchange.
 - [x] Shared browser client and PoW admission in the Bandit Chromium smoke.
 - [ ] Browser interoperability across Rust and Elixir servers.
-- [ ] Locale and country policy.
-- [ ] HTTP parsing, cookie policy, CSRF and refusal behavior.
+- [x] Locale and country policy in service tests.
+- [x] HTTP parsing, cookie policy, CSRF and refusal behavior in adapter tests and the Bandit smoke.
+- [ ] Live AWS acceptance and independent security/API review.
 
 ## Storage key distinctions
 
