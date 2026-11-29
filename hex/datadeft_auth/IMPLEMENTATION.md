@@ -85,8 +85,8 @@ Rustler bridge; the Hex package has no project-owned native code.
 - [x] Standalone Bandit login/logout example with loopback-only demo storage and delivery.
 - [x] Independent Plug PoW helpers for challenge creation, validation and budgeted admission.
 - [x] The shared browser client in Bandit: Chromium solves, exhausts a budget and solves again.
-- [ ] Browser/HTTP tests spanning Rust and Elixir servers, including a rolling-key workflow;
-  focused key rotation, shared-table counters and low-level exchange pass.
+- [x] Chromium on Axum and Bandit: bidirectional handoff, rolling keys, shared
+  PoW exhaustion and cross-server revocation against DynamoDB Local.
 - [x] Linux/BEAM CI matrix runs package tests and the exact Hex archive smoke
   without Rust. See [release readiness](RELEASE-READINESS.md) for run evidence.
 - [ ] Independent security/API review and full verification before merge.
@@ -97,6 +97,7 @@ Rustler bridge; the Hex package has no project-owned native code.
 mise run elixir-verify               # package-only verification; no Rust needed
 mise run compatibility-test          # shared Rust/Elixir vectors
 mise run dynamodb-compatibility-test # disposable Docker table + Rust/Elixir
+mise run browser-compatibility-test  # Chromium + one disposable DynamoDB Local table
 mise run verify                     # full workspace, excluding Docker integration
 ```
 

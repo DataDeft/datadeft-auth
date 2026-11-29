@@ -2,13 +2,14 @@
 
 use datadeft_auth_token_core::keyring::KeyRing;
 use datadeft_magic_link_core::confirm_cookie::{
-    MagicLinkConfirmBindings, MagicLinkConfirmCookie, mint_magic_link_confirm,
-    read_magic_link_confirm, verify_magic_link_confirm,
+    ConfirmAccountBinding, MagicLinkConfirmBindings, MagicLinkConfirmCookie,
+    mint_magic_link_confirm, read_magic_link_confirm, verify_magic_link_confirm,
 };
 use datadeft_magic_link_core::{
-    LookupHmac, LookupHmacKey, MagicLinkToken, VerifierHash, confirm_account_binding,
-    confirm_selector_binding, confirm_verifier_binding, email_lookup_hmac, selector_lookup_hmac,
-    selector_lookup_hmac_from_confirm_binding, verifier_hash, verifier_hash_from_confirm_binding,
+    LookupHmac, LookupHmacKey, MagicLinkToken, NormalizedEmail, VerifierHash,
+    confirm_account_binding, confirm_selector_binding, confirm_verifier_binding, email_lookup_hmac,
+    selector_lookup_hmac, selector_lookup_hmac_from_confirm_binding, verifier_hash,
+    verifier_hash_from_confirm_binding,
 };
 use rand_core::{CryptoRng, RngCore};
 
@@ -36,8 +37,9 @@ pub struct MagicLinkFlowService<'a, Authentication, Sessions, Limiter, ServiceCl
     pub lookup_hmac_key: &'a LookupHmacKey,
     /// Previous lookup HMAC key during a rotation window, or `None`. Landing
     /// retries a selector miss with it, so links issued just before a rotation
-    /// stay usable. New links and account bindings always use
-    /// `lookup_hmac_key`. Drop it once the magic-link TTL has passed.
+    /// stay usable. In-flight account bindings may also verify under it.
+    /// New links and bindings always use `lookup_hmac_key`. Drop it once
+    /// links and flows minted with it have expired.
     pub previous_lookup_hmac_key: Option<&'a LookupHmacKey>,
     pub confirm_keyring: &'a KeyRing<MagicLinkConfirmCookie>,
     pub session_keyring: &'a KeyRing<SessionCookie>,
@@ -97,7 +99,7 @@ where
         .await?;
         // Rotation window: a link minted under the previous lookup key is
         // stored under that key's selector HMAC and verifier hash. The confirm
-        // bindings carry these values, so confirmation needs no key fallback.
+        // bindings carry these values, so confirmation needs no selector fallback.
         if found.2.is_none()
             && let Some(previous_key) = self.previous_lookup_hmac_key
         {
@@ -204,13 +206,12 @@ where
         let candidate =
             validate_scanner_candidate(self.config, candidate, &presented_verifier_hash, now_unix)
                 .map_err(MagicLinkFlowError::from_public_error)?;
-        let email_lookup = email_lookup_hmac(self.lookup_hmac_key, &candidate.email)
-            .map_err(|_| flow_error(MagicLinkServiceError::Internal))?;
-        let account_binding = confirm_account_binding(&email_lookup)
-            .map_err(|_| flow_error(MagicLinkServiceError::Internal))?;
-        if !verified.account().matches_constant_time(&account_binding) {
-            return Err(flow_error(MagicLinkServiceError::MagicLinkUnavailable));
-        }
+        verify_account_binding(
+            (self.lookup_hmac_key, self.previous_lookup_hmac_key),
+            &candidate.email,
+            verified.account(),
+        )
+        .map_err(MagicLinkFlowError::from_public_error)?;
 
         Ok(MagicLinkFlowState {
             account_identity: MagicLinkAccountIdentity::new(
@@ -262,7 +263,7 @@ where
             self.authentication,
             self.session_keyring,
             self.rng,
-            self.lookup_hmac_key,
+            (self.lookup_hmac_key, self.previous_lookup_hmac_key),
             self.config,
             &selector_lookup,
             &presented_verifier_hash,
@@ -290,6 +291,30 @@ where
             Ok(()) | Err(DependencyError::ConditionalWriteFailed) => Ok(()),
             Err(error) => Err(map_dependency_error(error)),
         }
+    }
+}
+
+/// Check the same authoritative email against both configured keys. The
+/// selector and verifier have already located and proven the exact challenge.
+pub(super) fn verify_account_binding(
+    (active, previous): (&LookupHmacKey, Option<&LookupHmacKey>),
+    email: &NormalizedEmail,
+    expected: &ConfirmAccountBinding,
+) -> Result<(), MagicLinkServiceError> {
+    let matches = |key| -> Result<bool, MagicLinkServiceError> {
+        let lookup = email_lookup_hmac(key, email).map_err(|_| MagicLinkServiceError::Internal)?;
+        let binding =
+            confirm_account_binding(&lookup).map_err(|_| MagicLinkServiceError::Internal)?;
+        Ok(expected.matches_constant_time(&binding))
+    };
+    let mut valid = matches(active)?;
+    if let Some(previous) = previous {
+        valid |= matches(previous)?;
+    }
+    if valid {
+        Ok(())
+    } else {
+        Err(MagicLinkServiceError::MagicLinkUnavailable)
     }
 }
 

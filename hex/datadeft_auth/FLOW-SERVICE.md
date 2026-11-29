@@ -16,8 +16,10 @@ session services in draft #45.
 5. **Cost:** reads and limiter accounting on GET; a successful confirmation
    additionally reads the owner and commits a transaction. Failure reasons
    are internal only, and an ambiguous outcome can leave a session with no
-   returned cookie. Old lookup keys support landing during rotation, not
-   grandfathering already-minted confirmation cookies.
+   returned cookie. A configured previous lookup key supports landing on an
+   old link and checking the binding of an in-flight confirmation cookie;
+   the selector, verifier, exact account, expiry and nonce still have to match.
+   Only the active keys mint new bindings and cookies.
 6. **Proof:** test no GET writes, proof/account/consent/expiry rejection,
    conditional-only replan versus identical ambiguous replay, country policy,
    and actual request-to-logout on DynamoDB Local.

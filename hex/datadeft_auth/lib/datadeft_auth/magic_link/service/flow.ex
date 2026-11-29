@@ -371,9 +371,19 @@ defmodule DatadeftAuth.MagicLink.Service.Flow do
   defp challenge_live(_, _, _), do: {:error, :magic_link_unavailable}
 
   defp match_account(service, row, expected) do
-    with {:ok, actual} <- Lookup.email(service.lookup_key, row.email) do
-      if Lookup.matches?(actual, expected), do: :ok, else: {:error, :magic_link_unavailable}
+    with {:ok, actual} <- Lookup.email(service.lookup_key, row.email),
+         {:ok, previous_matches} <-
+           matches_previous_account(service.policy.previous_lookup_key, row.email, expected) do
+      if Lookup.matches?(actual, expected) or previous_matches,
+        do: :ok,
+        else: {:error, :magic_link_unavailable}
     end
+  end
+
+  defp matches_previous_account(nil, _email, _expected), do: {:ok, false}
+
+  defp matches_previous_account(key, email, expected) do
+    with {:ok, actual} <- Lookup.email(key, email), do: {:ok, Lookup.matches?(actual, expected)}
   end
 
   defp account_display(%{policy: %{account_display: :full}}, email), do: Email.value(email)

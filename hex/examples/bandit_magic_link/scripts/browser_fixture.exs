@@ -14,11 +14,14 @@ defmodule BrowserFixture do
     %URI{scheme: "http", host: "127.0.0.1", port: port, path: nil} = URI.parse(origin)
     Enum.each([:inets, :ssl, :aws_signature, :bandit], &Application.ensure_all_started/1)
     {:ok, client} = LocalDynamo.signed(System.fetch_env!("DYNAMODB_LOCAL_ENDPOINT"))
-    {:ok, keys} = AuthSecrets.from_json(File.read!(System.fetch_env!("DD_BROWSER_ACTIVE")))
+    active = File.read!(System.fetch_env!("DD_BROWSER_ACTIVE"))
+    previous = if path = System.get_env("DD_BROWSER_PREVIOUS"), do: File.read!(path)
+    {:ok, keys} = AuthSecrets.from_json(active, previous)
 
     {:ok, store} =
       DynamoDB.new(System.fetch_env!("DD_BROWSER_TABLE"), keys.storage_hmac_key, client)
 
+    store = with_previous_key(store, keys.previous_storage_hmac_key)
     repo = {DynamoDB, store}
     clock = fn -> {:ok, System.system_time(:second)} end
     mailbox = %Mailbox{dir: System.fetch_env!("DD_BROWSER_TMP"), origin: origin}
@@ -28,7 +31,9 @@ defmodule BrowserFixture do
     {:ok, request} = Request.new(keys.lookup_hmac_key, versions, io)
 
     {:ok, flow} =
-      Flow.new(keys.lookup_hmac_key, {keys.confirm_keyring, keys.session_keyring}, versions, io)
+      Flow.new(keys.lookup_hmac_key, {keys.confirm_keyring, keys.session_keyring}, versions, io,
+        previous_lookup_key: keys.previous_lookup_hmac_key
+      )
 
     {:ok, sessions} = Session.new(keys.session_keyring, repo, clock)
     {:ok, web} = Web.new(origin, request, flow, sessions, insecure_local: true)
@@ -53,6 +58,13 @@ defmodule BrowserFixture do
     {:ok, {{127, 0, 0, 1}, listen_port}} = ThousandIsland.listener_info(server)
     IO.puts("ready #{listen_port}")
     Process.sleep(:infinity)
+  end
+
+  defp with_previous_key(store, nil), do: store
+
+  defp with_previous_key(store, key) do
+    {:ok, store} = DynamoDB.with_previous_storage_key(store, key)
+    store
   end
 end
 

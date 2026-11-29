@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,12 +14,16 @@ const endpoint = process.env.DYNAMODB_LOCAL_ENDPOINT;
 const table = `dd-browser-${randomBytes(8).toString("hex")}`;
 const openPath = "/auth/magic-link/open";
 const confirmPath = "/auth/magic-link/confirm";
+const requestPath = "/auth/magic-link/request";
+const statePath = "/auth/magic-link/flow-state";
 const consumePath = "/auth/magic-link/consume";
 const completePath = "/auth/magic-link/complete";
 const children = [];
 const fixtures = {};
 const axum = "axum";
 const bandit = "bandit";
+const rollingAxum = "rotated Axum";
+const rollingBandit = "rotated Bandit";
 const routes = new Map();
 const timeout = 15_000;
 let origin;
@@ -137,12 +141,12 @@ async function ddb(operation, input) {
   return response.json();
 }
 
-async function countSessions() {
+async function countRows(prefix) {
   const { Count } = await ddb("Scan", {
     ConsistentRead: true,
     Select: "COUNT",
     FilterExpression: "begins_with(pk, :prefix)",
-    ExpressionAttributeValues: { ":prefix": { S: "SESSION#" } },
+    ExpressionAttributeValues: { ":prefix": { S: prefix } },
   });
   return Count;
 }
@@ -169,13 +173,22 @@ async function cookie(context, name) {
   return (await context.cookies()).find((entry) => entry.name === name);
 }
 
-async function requestLink(page) {
+async function requestLink(page, backend) {
   const response = await page.goto(origin + "/");
   check(response.status() === 200, "request form did not load");
   await page.getByLabel("Accept the demo terms").check();
   await page.getByLabel("Accept the demo privacy policy").check();
   await page.getByRole("button", { name: "Request sign-in link" }).click();
   await page.getByText("Request accepted.", { exact: false }).waitFor();
+  if (backend === bandit) {
+    const link = (await readFile(join(scratch, "inbox.txt"), "utf8")).trim();
+    const parsed = new URL(link);
+    check(
+      parsed.origin === origin && parsed.pathname === openPath && parsed.searchParams.has("token"),
+      "Bandit did not deliver a synthetic link",
+    );
+    return link;
+  }
   const inbox = await fetch(`http://${loopback}:${fixtures.axum}/dev/latest-magic-link`, {
     redirect: "error",
     signal: AbortSignal.timeout(timeout),
@@ -194,6 +207,79 @@ async function checkSession(page, expected = 200) {
     } else {
       check((await page.locator("body").textContent()).includes("alice@example.test"), "wrong session account");
     }
+  }
+}
+
+async function startPair(env, rust, elixir) {
+  await Promise.all([
+    fixture(
+      rust,
+      "cargo",
+      ["run", "--quiet", "-p", "axum-magic-link", "--features", "browser-fixture", "--example", "browser-fixture"],
+      { cwd: repo, env },
+    ),
+    fixture(elixir, "mix", ["run", "--no-start", "--no-halt", "scripts/browser_fixture.exs"], { env }),
+  ]);
+}
+
+async function newContext() {
+  const context = await browser.newContext();
+  context.setDefaultTimeout(timeout);
+  return context;
+}
+
+async function confirm(page, human, link, flowKid, sessionKid, alsoReadOn) {
+  await page.goto(link);
+  const button = page.getByRole("button", { name: "Continue sign in" });
+  await button.waitFor();
+  check((await page.locator("#account").textContent()) === "a•••••@example.test", "wrong confirmation account");
+  const confirmation = await page.locator('[name="confirmation"]').inputValue();
+  const flow = await cookie(human, "dd_auth_confirm");
+  check(flow?.httpOnly && flow.path === "/auth", "missing or invalid flow cookie");
+  check(flow.value.startsWith(`v1.${flowKid}.`), "flow used the wrong key");
+  check(!(await cookie(human, "dd_session")), "browser landing minted a session before confirmation");
+  if (alsoReadOn) {
+    const originally = routes.get(statePath);
+    routes.set(statePath, alsoReadOn);
+    try {
+      const usable = await page.evaluate(async (path) => {
+        const response = await fetch(path, { cache: "no-store" });
+        return response.ok && (await response.json()).usable === true;
+      }, statePath);
+      check(usable, "rotated Bandit could not read the old account binding");
+    } finally {
+      routes.set(statePath, originally);
+    }
+  }
+  const [confirmed] = await Promise.all([
+    page.waitForResponse(
+      (response) => response.url() === origin + consumePath && response.request().method() === "POST",
+    ),
+    page.waitForURL(origin + completePath),
+    button.click(),
+  ]);
+  check(confirmed.status() === 303, "explicit confirmation did not redirect");
+  const session = await cookie(human, "dd_session");
+  check(session?.httpOnly && session.path === "/" && session.sameSite === "Lax", "missing or invalid session cookie");
+  check(!(await cookie(human, "dd_auth_confirm")), "confirmation did not clear the flow cookie");
+  await checkSession(page);
+  check((await cookie(human, "dd_session"))?.value === session.value, "protected pages did not use the same cookie");
+  check(session.value.startsWith(`v1.${sessionKid}.`), "confirmation did not mint with the active key");
+  return { flow, confirmation, session };
+}
+
+async function rejectReplay({ flow, confirmation }, backends) {
+  for (const backend of backends) {
+    routes.set(consumePath, backend);
+    const replay = await fetch(origin + consumePath, {
+      method: "POST",
+      redirect: "manual",
+      signal: AbortSignal.timeout(timeout),
+      headers: { origin, cookie: `dd_auth_confirm=${flow.value}`, "content-type": "application/json" },
+      body: JSON.stringify({ confirmation }),
+    });
+    check(replay.status === 400, `Confirmation replay was not refused on ${backend}`);
+    check(!replay.headers.getSetCookie().some((c) => c.startsWith("dd_session=")), "replay minted a session cookie");
   }
 }
 
@@ -224,27 +310,17 @@ try {
     DD_BROWSER_TMP: scratch,
     DD_BROWSER_ACTIVE: active,
   };
-  await Promise.all([
-    fixture(
-      axum,
-      "cargo",
-      ["run", "--quiet", "-p", "axum-magic-link", "--features", "browser-fixture", "--example", "browser-fixture"],
-      { cwd: repo, env },
-    ),
-    fixture(bandit, "mix", ["run", "--no-start", "--no-halt", "scripts/browser_fixture.exs"], { env }),
-  ]);
-  for (const path of ["/auth/pow/create", "/auth/pow/validate", "/auth/magic-link/request", openPath, "/dev/me"]) {
+  await startPair(env, axum, bandit);
+  for (const path of ["/auth/pow/create", "/auth/pow/validate", requestPath, openPath, "/dev/me"]) {
     routes.set(path, axum);
   }
 
   phase = "request a link on Axum with the shared Chromium worker";
   browser = await chromium.launch();
-  const human = await browser.newContext();
-  const scanner = await browser.newContext();
-  human.setDefaultTimeout(timeout);
-  scanner.setDefaultTimeout(timeout);
+  const human = await newContext();
+  const scanner = await newContext();
   const page = await human.newPage();
-  const link = await requestLink(page);
+  const link = await requestLink(page, axum);
 
   phase = "Axum landing is scanner-safe and leaves the link usable";
   const preview = await scanner.newPage();
@@ -253,48 +329,89 @@ try {
   await preview.getByRole("button", { name: "Continue sign in" }).waitFor();
   check(!(await cookie(scanner, "dd_session")), "scanner GET minted a session cookie");
   await checkSession(preview, 401);
-  check((await countSessions()) === 0, "scanner GET wrote a session");
+  check((await countRows("SESSION#")) === 0, "scanner GET wrote a session");
   await scanner.close();
 
   phase = "Axum landing transfers the flow to Bandit for explicit confirmation";
-  await page.goto(link);
-  const button = page.getByRole("button", { name: "Continue sign in" });
-  await button.waitFor();
-  check((await page.locator("#account").textContent()) === "a•••••@example.test", "wrong confirmation account");
-  const confirmation = await page.locator('[name="confirmation"]').inputValue();
-  const flow = await cookie(human, "dd_auth_confirm");
-  check(flow?.httpOnly && flow.path === "/auth", "missing or invalid flow cookie");
-  check(!(await cookie(human, "dd_session")), "browser landing minted a session before confirmation");
-  const [confirmed] = await Promise.all([
-    page.waitForResponse(
-      (response) => response.url() === origin + consumePath && response.request().method() === "POST",
-    ),
-    page.waitForURL(origin + completePath),
-    button.click(),
-  ]);
-  check(confirmed.status() === 303, "explicit confirmation did not redirect");
-  const session = await cookie(human, "dd_session");
-  check(session?.httpOnly && session.path === "/" && session.sameSite === "Lax", "missing or invalid session cookie");
-  check(!(await cookie(human, "dd_auth_confirm")), "confirmation did not clear the flow cookie");
-  await checkSession(page);
-  check((await cookie(human, "dd_session"))?.value === session.value, "protected pages did not use the same cookie");
-  check((await countSessions()) === 1, "confirmation did not write exactly one session");
+  const first = await confirm(page, human, link, "browser-old", "browser-old");
+  check((await countRows("SESSION#")) === 1, "confirmation did not write exactly one session");
 
   phase = "replay the pre-consumption flow on both servers";
-  for (const backend of [axum, bandit]) {
-    routes.set(consumePath, backend);
-    const replay = await fetch(origin + consumePath, {
-      method: "POST",
-      redirect: "manual",
-      signal: AbortSignal.timeout(timeout),
-      headers: { origin, cookie: `dd_auth_confirm=${flow.value}`, "content-type": "application/json" },
-      body: JSON.stringify({ confirmation }),
-    });
-    check(replay.status === 400, `Confirmation replay was not refused on ${backend}`);
-    check(!replay.headers.getSetCookie().some((c) => c.startsWith("dd_session=")), "replay minted a session cookie");
+  await rejectReplay(first, [axum, bandit]);
+  check((await countRows("SESSION#")) === 1, "replay wrote another session");
+
+  phase = "start nodes with a new active key and the old keys verify/read-only";
+  const next = await secretDocument("browser-new");
+  await startPair({ ...env, DD_BROWSER_ACTIVE: next, DD_BROWSER_PREVIOUS: active }, rollingAxum, rollingBandit);
+
+  phase = "solve on an Axum challenge and validate on Bandit before requesting";
+  const reverse = await newContext();
+  const reversedPage = await reverse.newPage();
+  routes.set("/auth/pow/validate", bandit);
+  routes.set(requestPath, bandit);
+  routes.set(openPath, bandit);
+  const [reversedLink, mintedChallenge, redeemed] = await Promise.all([
+    requestLink(reversedPage, bandit),
+    reversedPage.waitForResponse((r) => r.url() === origin + "/auth/pow/create" && r.status() === 200),
+    reversedPage.waitForResponse((r) => r.url() === origin + "/auth/pow/validate" && r.status() === 204),
+  ]);
+  check(
+    mintedChallenge.request().method() === "POST" && redeemed.request().method() === "POST",
+    "worker did not solve",
+  );
+  const proof = await cookie(reverse, "dd_pow");
+  check(proof?.value.startsWith("v1.browser-old."), "Bandit did not issue an old-key proof");
+
+  phase = "Bandit landing crosses to rotated Axum for an active-key confirmation";
+  routes.set(statePath, rollingAxum);
+  routes.set(consumePath, rollingAxum);
+  routes.set(completePath, rollingBandit);
+  routes.set("/dev/me", rollingAxum);
+  routes.set("/me", rollingBandit);
+  const second = await confirm(reversedPage, reverse, reversedLink, "browser-old", "browser-new", rollingBandit);
+  check((await countRows("SESSION#")) === 2, "second confirmation did not write exactly one session");
+  check((await countRows("USERID#")) === 1, "rotation split the user identity");
+  await rejectReplay(second, [rollingAxum, rollingBandit]);
+
+  phase = "existing session remains usable after both backends rotate";
+  check(first.session.value.startsWith("v1.browser-old."), "initial session was not minted with the old key");
+  await checkSession(page);
+  check((await cookie(human, "dd_session"))?.value === first.session.value, "old session was not reused");
+
+  phase = "alternate raw requests with the same proof until the shared budget is exhausted";
+  // Use the request page, whose CSP allows a same-origin fetch.
+  check((await reversedPage.goto(origin + "/")).status() === 200, "request page did not reload");
+  // The pre-rotation Bandit request already spent one of four. No protectedFetch
+  // here: automatic re-solves would conceal an exhausted proof.
+  for (const [index, backend] of [rollingAxum, rollingBandit, rollingAxum, rollingBandit, rollingAxum].entries()) {
+    routes.set(requestPath, backend);
+    const [status, scheme] = await reversedPage.evaluate(async (path) => {
+      const response = await fetch(path, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email: "alice@example.test", terms_accepted: true, privacy_accepted: true }),
+      });
+      return [response.status, response.headers.get("www-authenticate")];
+    }, requestPath);
+    if (index < 3) check(status === 200, `Proof budget exhausted early on ${backend}`);
+    else check(status === 401 && scheme === "DD-PoW", `Proof budget was not exhausted on ${backend}`);
   }
-  check((await countSessions()) === 1, "replay wrote another session");
-  console.log("Chromium: Axum landing → Bandit confirmation, shared session and replay refusal passed.");
+  check((await cookie(reverse, "dd_pow"))?.value === proof.value, "admission changed the proof");
+
+  phase = "logout on Bandit revokes the saved Axum session on both servers";
+  routes.set("/auth/logout", rollingBandit);
+  check((await reversedPage.goto(origin + "/me")).status() === 200, "Bandit could not read the session before logout");
+  await Promise.all([
+    reversedPage.waitForURL(origin + "/"),
+    reversedPage.getByRole("button", { name: "Sign out" }).click(),
+  ]);
+  check(!(await cookie(reverse, "dd_session")), "logout did not clear the browser session");
+  check((await cookie(reverse, "dd_pow"))?.value === proof.value, "logout changed the independent proof");
+  const copied = await newContext();
+  await copied.addCookies([second.session]);
+  await checkSession(await copied.newPage(), 401);
+  await checkSession(page);
+  console.log("Chromium: both handoffs, rolling keys, shared proof exhaustion and cross-server logout passed.");
 } catch (error) {
   // Never dump Playwright errors or fixture logs: either can contain bearers.
   console.error(error instanceof CheckFailed ? error.message : `Browser compatibility failed: ${phase}.`);

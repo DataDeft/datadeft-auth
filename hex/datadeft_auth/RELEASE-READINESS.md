@@ -51,17 +51,20 @@ schedulers for 32,000 cookie and PoW crypto operations, including rejection
 of an invalid tag near the session-cookie limit. Per-operation p99 was below
 0.6 ms in that run; this is not end-to-end HTTP or production latency.
 
+## Cross-server browser acceptance
+
+`mise run browser-compatibility-test` exercises both directions in Chromium
+behind one origin on DynamoDB Local. It checks scanner safety, confirm replay
+refusal, old-key flow and session acceptance during a roll, new active-key
+session minting, one shared PoW budget, and rejection of a saved pre-logout
+cookie at both backends. Rerun this task on the final candidate.
+
 ## Remaining acceptance
 
-1. **Cross-server browser test:** hand off an in-flight magic-link login across
-   Axum and Bandit behind one origin and against the same DynamoDB table.
-   `mise run browser-compatibility-test` covers Axum landing → Bandit
-   confirmation, protected access on both and replay refusal. The reverse
-   handoff, rolling keys, shared PoW exhaustion and cross-server logout remain.
-2. **Live AWS sandbox:** maintainers validate regional HTTPS, IAM and temporary
+1. **Live AWS sandbox:** maintainers validate regional HTTPS, IAM and temporary
    credentials, DynamoDB operations, SES delivery, and Secrets Manager
    current/previous-key resolution and rotation using synthetic data.
-3. **Independent security/API review and final validation:** review both
+2. **Independent security/API review and final validation:** review both
    implementations and the shared contract, resolve findings, and rerun the
    applicable checks at the candidate head. Then discuss marking #45 ready.
    Versioning, release notes and publication follow the separate release process.

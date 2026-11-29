@@ -41,16 +41,25 @@ accepted current session identifier.
 - [x] PoW proof/admission policy over the shared lifetime counter, including reissue without replenishment.
 - [x] Previous-key account lookup, conditional migration and paginated email rekeying.
 - [x] Keyring rotation, verify-only slots, and previous PoW secret in focused tests.
-- [ ] Full mixed-runtime rolling-key workflow over HTTP.
+- [x] Mixed-runtime rolling-key workflow over HTTP: old flow/session/proof still verify; confirmation mints with the active key.
 - [x] Magic-link grammar and lookup HMACs.
 - [x] Branca/Base62, cookie framing, purpose/key-ID derivation and bidirectional cookie exchange.
 - [x] Bidirectional PoW challenge and v1/v2 proof-cookie exchange.
 - [x] Shared browser client and PoW admission in the Bandit Chromium smoke.
 - [x] Chromium landing on Axum, explicit confirmation on Bandit, shared session and replay refusal (`mise run browser-compatibility-test`).
-- [ ] Reverse browser handoff, shared PoW exhaustion and logout observed on both servers.
+- [x] Reverse browser handoff, mixed-server PoW challenge/validation and one shared budget, and rejection of the saved pre-logout cookie on both servers.
 - [x] Locale and country policy in service tests.
 - [x] HTTP parsing, cookie policy, CSRF and refusal behavior in adapter tests and the Bandit smoke.
 - [ ] Live AWS acceptance and independent security/API review.
+
+## Browser acceptance
+
+Run `mise run browser-compatibility-test` from the repo root. The task uses
+Playwright Chromium, loopback fixtures, and one disposable DynamoDB Local
+container (Docker required); neither standalone demo's defaults are used.
+It verifies both login handoffs, rotation, replay, shared PoW budget and
+server-side logout using synthetic data. Install Playwright's Chromium system
+dependencies on Linux if the browser cannot launch.
 
 ## Storage key distinctions
 
