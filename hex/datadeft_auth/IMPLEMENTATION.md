@@ -20,7 +20,7 @@ not a completed authentication system.
 - [x] Root compatibility gate and shared-table CI task.
 - [x] Remove obsolete Port membership/tasks/release checks.
 - [ ] Complete workflow and wire/storage-format inventory.
-- [ ] Clean source-archive and consumer Mix release gates.
+- [x] Verified clean source-archive and consumer Mix release gates.
 
 ## 2. Shared DynamoDB data (first priority)
 
@@ -54,7 +54,8 @@ and [audited administration](ADMIN-PARITY.md) for setup and acceptance scope.
 - [x] Rust-compatible Base62 integer codec, golden vectors and round trips.
 - [x] Bounded Branca encode/decode over the existing Rust production API, including canonicality/tamper checks.
 - [x] HKDF purpose/key-ID binding, active/verify-only keyrings, and bound envelope.
-- [ ] Clean native artifact/source-archive consumers.
+- [x] Clean Hex source-archive consumer, with no repository-relative dependencies.
+- [ ] Clean precompiled archive consumer without a Rust toolchain.
 - [x] Magic-link grammar, independently drawn selector/verifier, lookup HMACs.
 - [x] Confirm/session body framing, expiry, skew and key windows; bidirectional Rust/Elixir cookie checks.
 - [x] PoW v1/v2 proof-cookie bodies and bidirectional Rust exchange.

@@ -39,6 +39,7 @@ jobs:
       - run: mise run dynamodb-local-test
       - run: mise run dynamodb-compatibility-test
       - run: mise run package-crates
+      - run: mise run hex-source-smoke
 
   elixir-platforms:
     strategy:

@@ -112,6 +112,14 @@ run = "bun scripts/ci-image-verify.ts"
 description = "Package and build all seven crates, staging unpublished workspace dependencies"
 run = "cargo package --workspace --exclude axum-magic-link --exclude datadeft_auth_nif --all-features --locked"
 
+[tasks.hex-package]
+description = "Build a local, self-contained Hex source archive (does not publish)"
+run = "bash hex/datadeft_auth/scripts/package-source.sh"
+
+[tasks.hex-source-smoke]
+description = "Build a clean Mix release from the local Hex archive without optional dependencies"
+run = "bash hex/datadeft_auth/scripts/verify-source-archive.sh"
+
 [tasks.crates-dry-run]
 description = "Try every crate against crates.io in dependency order; never uploads"
 run = "bun scripts/registry-release.ts dry-run"

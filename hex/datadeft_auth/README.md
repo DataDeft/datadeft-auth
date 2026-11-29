@@ -43,10 +43,11 @@ integration uses Jason to decode bounded JSON bodies. Tests also use Jason and
 OTP HTTP against loopback-only DynamoDB Local. Applications can opt into signed
 DynamoDB, SES and Secrets Manager requests using the optional SigV4 dependency.
 
-Source-checkout compilation works today. Precompiled artifacts and clean Hex
-archive/Mix release consumers are not yet implemented or validated; do not publish
-the current archive with repository-relative Cargo paths. NIF load failure fails
-closed, without an alternate algorithm or BEAM fallback.
+Use `mise run hex-package` to stage a self-contained native source workspace
+and build a local Hex archive. `mise run hex-source-smoke` builds and exercises
+a clean Mix release from those archive contents. Precompiled artifacts are
+still a release gate. NIF load failure fails closed, without an alternate
+algorithm or BEAM fallback.
 See [the approved native boundary and safety contract](CRYPTO-DEPENDENCIES.md).
 
 Compatibility fixtures live in `spec/compatibility/`; package-local tests also

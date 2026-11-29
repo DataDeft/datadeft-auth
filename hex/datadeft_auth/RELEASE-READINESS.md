@@ -63,7 +63,7 @@ can actually be used now, and [IMPLEMENTATION.md](IMPLEMENTATION.md) for details
 | Repository/admin behavior | Audited administration, re-enable fencing and revocation after partial failure pass DynamoDB Local checks. Rust and Elixir share one account across distinct-link contention; a racing login cannot leave a usable session after disable. |
 | Production AWS | Signed DynamoDB requests pass the shared local suite; SES and Secrets Manager pass injected-transport checks. Live AWS acceptance is still required. |
 | HTTP/application delivery | Plug magic-link/session and independent PoW helpers are implemented. Bandit uses the shared browser client. A browser run spanning both Rust and Elixir servers still remains. |
-| Native distribution | Checksummed precompiled artifacts, clean archive consumers and source-build fallback without broken repository-relative Cargo paths |
+| Native distribution | A clean Mix consumer builds and runs from the exact Hex source archive, without Plug or SigV4. Checksummed precompiled artifacts and compiler-free consumer builds are still required. |
 | Acceptance/release | Independent security/API review, full final verification, supported artifact matrix, version/release metadata and release notes |
 
 ## Ready means

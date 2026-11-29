@@ -18,8 +18,8 @@ core in `crates/`. A sparse checkout of just `hex/datadeft_auth/` is not enough.
 
 Requirements: Elixir >= 1.16, OTP >= 26, the Rust toolchain pinned in root
 `mise.toml`, and a native linker/toolchain. Ensure `cargo` is available in the
-shell where your consumer compiles. Precompiled native distribution and clean
-Hex-archive source fallback are not ready yet.
+shell where your consumer compiles. The local Hex archive includes the native
+sources and a Cargo lockfile; precompiled native distribution is not ready yet.
 
 From the repository root:
 
@@ -38,9 +38,17 @@ Then use your application's normal `mix deps.get` and `mix compile` commands.
 The native library compiles at build time. A bundled Mix release needs the native
 library, but not a Rust compiler or separate Rust process at runtime. Build for
 the deployment OS/architecture/libc; do not copy a macOS artifact into Linux.
-The current four-job Linux source-build matrix has passed CI; see
-[release readiness](RELEASE-READINESS.md) for revision-specific evidence.
-Precompiled artifact and clean-consumer validation remain release gates.
+To build a local, unpublished archive and exercise a clean source consumer:
+
+```sh
+mise run hex-package      # writes target/hex/datadeft_auth-<version>.tar
+mise run hex-source-smoke # unpacks the archive and builds a separate Mix release
+```
+
+Run these from the repository root. The archive consumer does not need a
+repository checkout, Plug, or the optional AWS signing dependency. It still
+needs Rust at build time. See [release readiness](RELEASE-READINESS.md) for
+revision-specific platform evidence and pending precompiled support.
 
 ## 2. Email identity: available now
 

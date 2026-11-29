@@ -35,3 +35,4 @@ jobs:
           git merge-base --is-ancestor HEAD origin/main
       - run: mise run verify
       - run: mise run package-crates
+      - run: mise run hex-source-smoke
