@@ -49,17 +49,17 @@ and a same-origin `POST` confirms it. There is no raw consume alternative. See
 The adapters are siblings. Neither adapter depends on the other. See
 [architecture.md](docs/architecture.md) for the dependency graph.
 
-## Elixir bindings
+## Native Elixir
 
-[`packages/datadeft-auth-elixir`](packages/datadeft-auth-elixir/README.md) contains
-the framework-independent Elixir binding. It launches a separate Rust process
-through an Erlang Port—not a NIF—and delegates high-level magic-link/session and
-PoW operations to the existing Rust services and AWS adapters. Source integration
-targets the released Rust 0.6.0 baseline; Hex publication is separate. A lost
-confirmation reply has an explicit indeterminate-outcome contract: no automatic
-replay or durable recovery plan; the application offers a fresh sign-in link.
-See the [plan/status](docs/elixir-bindings-plan.md) and package README for source
-installation, tested platforms and application-owned deployment checks.
+The [Elixir package](hex/datadeft_auth/README.md) implements the Rust-compatible
+magic-link, session, PoW and shared DynamoDB flows without a separate process.
+A tiny Rustler NIF provides three crypto operations; service, storage and HTTP
+logic run in Elixir. Plug and signed AWS integrations are optional.
+
+Try the [loopback Bandit example](hex/examples/bandit_magic_link/README.md)
+or see [migration from the old Port](hex/datadeft_auth/PORT-CUTOVER.md).
+The native 0.8 implementation remains a preview; check
+[release readiness](hex/datadeft_auth/RELEASE-READINESS.md) before deployment.
 
 ## Install
 

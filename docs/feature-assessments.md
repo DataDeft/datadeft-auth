@@ -202,7 +202,10 @@ implied by an implementation PR.
 **Recommendation:** Remove in the approved breaking release after the consumer
 check, not as an unannounced patch change.
 
-## Elixir delivery (PR #10 and separately gated follow-ups)
+## Historical Elixir Port delivery (PR #10 and follow-ups)
+
+The assessments below describe the retired Port design. The current
+[Elixir 0.8 plan](elixir-0.8-plan.md) supersedes it.
 
 The explicit requirements are recorded in `docs/elixir-bindings-plan.md`:
 framework-independent high-level auth and PoW, existing Rust DynamoDB/SES

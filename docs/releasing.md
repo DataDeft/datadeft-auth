@@ -23,7 +23,9 @@ registry credentials in CI.
 
 Run these steps after the release PR is merged, release-please has created the
 `vX.Y.Z` tag, and the `release.yml` verification run on that tag is green.
-Paste each block separately and check it before the next.
+For 0.8, the [Elixir acceptance gates](../hex/datadeft_auth/RELEASE-READINESS.md)
+must also pass before publishing to **any** registry. Do not start a partial
+0.8 publication. Paste each block separately and check it before the next.
 
 ```fish
 # 1. Prepare and check the tagged release.
@@ -48,21 +50,18 @@ mise run ts-verify
 mise run publish-npm
 ```
 
-```fish
-# 4. Publish the Elixir package from its stage, then clean up. Set
-# DATADEFT_AUTH_VERBOSE=1 to see each command's output.
-cd packages/datadeft-auth-elixir
-mise run package-check; and mise run package-stage
-cd _build/publish_stage
-mix hex.user whoami; or mix hex.user auth
-mix hex.publish
-# Approve the staged release and docs on the printed hex.pm dashboard URL;
-# check that its package SHA-256 matches the one package-check built.
-cd ../../../..
-git checkout main
-cargo logout
-npm logout
+The former Elixir Port publication procedure no longer applies. The native
+Hex publication procedure is pending the precompiled artifact gates. Do not
+publish the current source-only preview archive. For local verification:
+
+```sh
+mise run hex-source-smoke
+mise run hex-package
 ```
+
+Neither command publishes. The first one compiles a clean consumer from the
+archive; the second writes `target/hex/datadeft_auth-<version>.tar`. After an
+authorized release, return to `main` and log out of the registries.
 
 If a crate fails, do not publish the earlier crates again. Fix the cause and
 continue from the crate that failed with `cargo publish --locked -p <crate>`,
@@ -78,8 +77,9 @@ Before you publish, make sure that these conditions are true:
 3. The docs exist and the examples compile.
 4. The dependency and license audits (`cargo deny check`) passed.
 5. The archive verification (`package-crates`) passed for every crate.
-6. Two maintainers approved the release PR.
-7. The `release.yml` verification run on the tag is green.
+6. The Elixir archive, compiler-free native artifacts and consumer gates passed.
+7. Two maintainers approved the release PR.
+8. The `release.yml` verification run on the tag is green.
 
 On a clean, committed checkout, run these tasks:
 

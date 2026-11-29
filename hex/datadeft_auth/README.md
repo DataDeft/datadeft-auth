@@ -10,6 +10,7 @@ stays aligned with the 0.7.x maintenance line until the 0.8 release is prepared.
 See [USAGE.md](USAGE.md) for local installation, working API examples and the
 available services and optional Plug helpers. To try browser sign-in and logout,
 see the [standalone Bandit example](../examples/bandit_magic_link/README.md).
+See [PORT-CUTOVER.md](PORT-CUTOVER.md) if migrating an old Port consumer.
 See [RELEASE-READINESS.md](RELEASE-READINESS.md) for CI evidence and release blockers;
 a green draft implementation PR is not a ready 0.8.0 release.
 
