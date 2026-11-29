@@ -37,10 +37,12 @@ if Code.ensure_loaded?(Plug.Conn) do
 
     @doc """
     Combine matching services and require one canonical public HTTPS origin
-    for unsafe requests. Options: :confirm_page, :after_sign_in and
-    :after_logout (fixed absolute paths only); :insecure_local for explicit
-    loopback HTTP; :country_header only when a trusted edge overwrites it and
-    direct origin access is blocked. Country binding is off by default.
+    for unsafe requests. The services must share the lookup key, session
+    keyring, consent versions, TTLs and country policy. Options: :confirm_page,
+    :after_sign_in and :after_logout (fixed absolute paths only);
+    :insecure_local for explicit loopback HTTP; :country_header only when a
+    trusted edge overwrites it and direct origin access is blocked, and required
+    when the flow enforces a country. Country binding is off by default.
     """
     @spec new(binary(), Request.t(), Flow.t(), Session.t(), keyword()) ::
             {:ok, t()} | {:error, :invalid_config}
@@ -54,8 +56,11 @@ if Code.ensure_loaded?(Plug.Conn) do
           opts
         ) do
       with {:ok, opts} <- Config.validate(origin, opts),
+           true <- request.lookup_key == flow.lookup_key,
+           true <- elem(flow.cookie_keys, 1) == session.keyring,
            true <- flow.policy.session_absolute == absolute,
            true <- flow.policy.country_policy == session.country_policy,
+           true <- not flow.policy.enforce_country or is_binary(opts.country_header),
            true <- request.ttl == flow.policy.magic_link_ttl and request.versions == flow.versions do
         {:ok,
          %__MODULE__{
@@ -212,7 +217,8 @@ if Code.ensure_loaded?(Plug.Conn) do
     @spec authenticate(Plug.Conn.t(), t()) ::
             {:ok, Plug.Conn.t(), SessionRecord.t()} | {:error, Plug.Conn.t()}
     def authenticate(conn, %__MODULE__{} = config) do
-      conn = security_headers(conn)
+      # The app renders this response, so it gets no-store but not the auth-page CSP.
+      conn = put_resp_header(conn, "cache-control", "no-store")
 
       with {:ok, cookie} <- Input.cookie(conn, @session),
            {:ok, validated} <- Session.validate(config.session, cookie, country(conn, config)) do

@@ -206,10 +206,13 @@ The framework-neutral application integration follows this scanner-safe sequence
 Add `{:plug, "~> 1.20 and >= 1.20.4"}` to the consuming project to enable
 `DatadeftAuth.MagicLink.Plug`. Build its configuration with `new/5`, passing the
 canonical public HTTPS origin, request service, flow service, session service,
-and optional fixed redirect paths. Do not construct the origin or redirect
-paths from a request. For loopback development only, pass `insecure_local: true`.
-Country binding is opt-in via `country_header:`, and only safe when the edge
-overwrites the header and direct origin access is blocked.
+and optional fixed redirect paths. `new/5` returns `{:error, :invalid_config}`
+unless the services share the lookup key, session keyring, consent versions,
+TTLs and country policy. Do not construct the origin or redirect paths from a
+request. For loopback development only, pass `insecure_local: true`. Country
+binding is opt-in via `country_header:`, and only safe when the edge overwrites
+the header and direct origin access is blocked. A flow built with
+`enforce_country: true` requires `country_header:`.
 
 | Route (example mounting) | Helper |
 | --- | --- |
@@ -217,7 +220,7 @@ overwrites the header and direct origin access is blocked.
 | `GET /auth/magic-link/open?token=…` | `open/2` — redirect to a fixed confirmation page without echoing the token |
 | `GET /auth/magic-link/flow-state` | `flow_state/2` — same-origin fetch metadata required, no CORS; returns the account label and nonce |
 | `POST /auth/magic-link/consume` | `confirm/2` — checks exact origin and nonce, sets session, clears flow, redirects |
-| An authenticated route | `authenticate/2` — returns the live record and an unsent no-store connection, or sends `401`/`503` |
+| An authenticated route | `authenticate/2` — returns the live record and an unsent no-store connection, or sends `401`/`503`; the app sets its own CSP and framing headers |
 | `POST /auth/logout` | `logout/2` — checks exact origin, revokes, then clears the session and redirects |
 
 Alternatively, use `landing/3` and a server-rendered, escaped confirmation form

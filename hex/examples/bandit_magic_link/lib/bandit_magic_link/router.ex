@@ -196,7 +196,9 @@ defmodule BanditMagicLink.Router do
       {:ok, conn, record} ->
         email = record.email |> Email.value() |> Plug.HTML.html_escape()
 
+        # The app owns its page headers; this asset-free page can use the strict auth set.
         conn
+        |> Web.security_headers()
         |> put_resp_content_type("text/html")
         |> send_resp(200, [
           ~s(<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Signed in</title></head>),

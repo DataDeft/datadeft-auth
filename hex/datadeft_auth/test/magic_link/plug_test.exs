@@ -111,7 +111,13 @@ defmodule DatadeftAuth.MagicLink.PlugTest do
     {:ok, web} =
       Web.new(@origin, request, flow, sessions, country_header: "cloudfront-viewer-country")
 
-    %{web: web, store: store, services: [request, flow, sessions]}
+    %{
+      web: web,
+      store: store,
+      services: [request, flow, sessions],
+      keys: {lookup, confirm, session},
+      io: io
+    }
   end
 
   test "bounds and strictly decodes request JSON; shared fixed public bodies", %{
@@ -340,6 +346,8 @@ defmodule DatadeftAuth.MagicLink.PlugTest do
              Web.authenticate(put_req_header(me, "cloudfront-viewer-country", "HU"), web)
 
     assert get_resp_header(protected, "cache-control") == ["no-store"]
+    assert get_resp_header(protected, "content-security-policy") == []
+    assert get_resp_header(protected, "x-frame-options") == []
 
     logout = conn(:post, "/auth/logout") |> put_req_header("cookie", session_cookie)
     assert Web.logout(logout, web).status == 400
@@ -398,6 +406,32 @@ defmodule DatadeftAuth.MagicLink.PlugTest do
     {open, _, _} = open_flow(local)
     assert [header] = get_resp_header(open, "set-cookie")
     refute header =~ "; Secure"
+  end
+
+  test "services that could never complete a sign-in together are rejected", %{
+    services: [request, flow, sessions],
+    keys: {lookup, confirm, session},
+    io: io
+  } do
+    {:ok, other_lookup} = LookupKey.new(:binary.copy(<<34>>, 32))
+    {:ok, other_request} = Request.new(other_lookup, {"terms", "privacy"}, io)
+    assert {:error, :invalid_config} = Web.new(@origin, other_request, flow, sessions)
+
+    {:ok, other_session} =
+      Keyring.new(:session, [{:active, "other", :binary.copy(<<56>>, 32), 2_000, 2_594_000}])
+
+    {:ok, other_flow} = Flow.new(lookup, {confirm, other_session}, {"terms", "privacy"}, io)
+    assert {:error, :invalid_config} = Web.new(@origin, request, other_flow, sessions)
+
+    {:ok, enforcing} =
+      Flow.new(lookup, {confirm, session}, {"terms", "privacy"}, io, enforce_country: true)
+
+    assert {:error, :invalid_config} = Web.new(@origin, request, enforcing, sessions)
+
+    assert {:ok, _} =
+             Web.new(@origin, request, enforcing, sessions,
+               country_header: "cloudfront-viewer-country"
+             )
   end
 
   defp json(method, path, body),
