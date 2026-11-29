@@ -29,32 +29,28 @@ defmodule DatadeftAuth.Token.BrancaTest do
     assert Branca.decode("0" <> token, @key) == {:error, :invalid_token}
   end
 
-  test "invalid inputs fail with fixed atoms, including calls bypassing the Elixir facade" do
-    for module <- [Branca, DatadeftAuth.Native] do
-      encode = if module == Branca, do: :encode, else: :branca_encode
-      decode = if module == Branca, do: :decode, else: :branca_decode
+  test "invalid inputs fail with fixed atoms" do
+    for {data, key, timestamp} <- [
+          {:binary.copy(<<0>>, 1025), @key, 0},
+          {<<>>, <<>>, 0},
+          {nil, @key, 0},
+          {<<>>, @key, -1},
+          {<<>>, @key, 4_294_967_296},
+          {<<>>, nil, 0}
+        ] do
+      assert Branca.encode(data, key, timestamp) == {:error, :invalid_input}
+    end
 
-      for {data, key, timestamp} <- [
-            {:binary.copy(<<0>>, 1025), @key, 0},
-            {<<>>, <<>>, 0},
-            {nil, @key, 0},
-            {<<>>, @key, -1},
-            {<<>>, @key, 4_294_967_296},
-            {<<>>, nil, 0}
-          ] do
-        assert apply(module, encode, [data, key, timestamp]) == {:error, :invalid_input}
-      end
-
-      for {token, key} <- [
-            {String.duplicate("a", 1438), @key},
-            {nil, @key},
-            {<<255>>, @key},
-            {"", @key},
-            {"a", nil},
-            {"a", <<>>}
-          ] do
-        assert apply(module, decode, [token, key]) == {:error, :invalid_token}
-      end
+    for {token, key} <- [
+          {String.duplicate("a", 1438), @key},
+          {nil, @key},
+          {<<255>>, @key},
+          {"", @key},
+          {Base62.encode(<<0xBA, 0::32, 0::192, 0::120>>), @key},
+          {"a", nil},
+          {"a", <<>>}
+        ] do
+      assert Branca.decode(token, key) == {:error, :invalid_token}
     end
   end
 

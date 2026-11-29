@@ -14,7 +14,7 @@ not a completed authentication system.
 
 ## 1. Foundation and reference contract
 
-- [x] Independent Mix package under `hex/datadeft_auth/`; no umbrella; owner-approved tiny crypto NIF.
+- [x] Independent Mix package under `hex/datadeft_auth/`; no umbrella, Port or project-owned NIF.
 - [x] Package-local format/compile/test tasks and test-only support.
 - [x] Shared synthetic vectors asserted by Rust and Elixir.
 - [x] Root compatibility gate and shared-table CI task.
@@ -50,20 +50,19 @@ and [audited administration](ADMIN-PARITY.md) for setup and acceptance scope.
 
 ## 3. Crypto and pure cores
 
-- [x] Owner-approved crypto-only Rustler boundary ([contract](CRYPTO-DEPENDENCIES.md)); b3/JOSE not selected.
-- [x] Rust-compatible Base62 integer codec, golden vectors and round trips.
-- [x] Bounded Branca encode/decode over the existing Rust production API, including canonicality/tamper checks.
+- [x] OTP-backed JOSE and pure-Elixir BLAKE3 ([provider contract](CRYPTO-DEPENDENCIES.md)).
+- [x] Rust-compatible Base62 with grouped encoding, golden vectors and round trips.
+- [x] Bounded Branca encode/decode, including canonicality/tamper checks.
 - [x] HKDF purpose/key-ID binding, active/verify-only keyrings, and bound envelope.
 - [x] Clean Hex source-archive consumer, with no repository-relative dependencies.
-- [ ] Clean precompiled archive consumer without a Rust toolchain.
 - [x] Magic-link grammar, independently drawn selector/verifier, lookup HMACs.
 - [x] Confirm/session body framing, expiry, skew and key windows; bidirectional Rust/Elixir cookie checks.
 - [x] PoW v1/v2 proof-cookie bodies and bidirectional Rust exchange.
 - [x] BLAKE3 PoW identity and exact challenge/tag/work formats.
 - [x] Bidirectional cookie/token/proof verification, tamper and rotation checks.
 
-No new formats or algorithm substitutions. The owner has approved a tiny Rustler
-crypto wrapper over existing Rust libraries; no native service or generic bridge.
+No new formats or algorithm substitutions. The owner approved dropping the
+Rustler bridge; the Hex package has no project-owned native code.
 
 ## 4. Framework-neutral services
 
@@ -87,25 +86,22 @@ crypto wrapper over existing Rust libraries; no native service or generic bridge
 - [x] Independent Plug PoW helpers for challenge creation, validation and budgeted admission.
 - [x] The shared browser client in Bandit: Chromium solves, exhausts a budget and solves again.
 - [ ] Browser/HTTP tests spanning Rust and Elixir servers; low-level Rust/Elixir PoW and cookie exchange passes.
-- [x] Current source-build Linux/BEAM CI matrix (four jobs at `4dea18f`).
-- [ ] Supported precompiled artifact matrix and clean consumer archive/release tests.
+- [x] Linux/BEAM CI matrix runs package tests and the exact Hex archive smoke
+  without Rust. See [release readiness](RELEASE-READINESS.md) for run evidence.
 - [ ] Independent security/API review and full verification before merge.
 
 ## Validation commands
 
 ```sh
-mise run elixir-verify               # builds the tiny crypto NIF with Rust
+mise run elixir-verify               # package-only verification; no Rust needed
 mise run compatibility-test          # shared Rust/Elixir vectors
 mise run dynamodb-compatibility-test # disposable Docker table + Rust/Elixir
 mise run verify                     # full workspace, excluding Docker integration
 ```
 
-Earlier Rust additions were compatibility tests only. The owner-approved native
-increment now adds a tiny crypto adapter, without changing any core public API. Cargo.lock drops the removed Port dependencies and patches
-`url` to 2.5.9 (plus its form_urlencoded patch) to resolve RUSTSEC-2026-0592 found
-by verification. The existing Bun lock normalization task was needed for release
-checks after Bun emitted JSONC. Jason supports Rustler's build and DynamoDB Local
-tests. Rustler is compile-time only; production loads the tiny native library.
+The package-only gate uses OTP and its Hex dependencies. The mixed-language
+checks also need the workspace Rust toolchain. No Rust public API changed when
+the Rustler bridge was removed.
 
 ## Foundation checkpoint
 
@@ -166,24 +162,10 @@ zero failures, two vector exclusions. Existing Rust DynamoDB regressions and ful
 workspace verification passed. Framework-neutral authentication orchestration,
 cookie minting and production IO remain unimplemented.
 
-## Owner-approved tiny NIF increment
+## Removal of the Rustler bridge
 
-The owner approved replacing the no-native requirement with an extremely small
-crypto-only Rustler wrapper. The first slice is two calls, 63 lines of Rust
-including the entry module: Branca encode/decode delegate directly to the existing
-production core, with bounded inputs and fixed error atoms even for direct native
-calls. Encode uses OsRng; both calls use dirty CPU scheduling. No core API change,
-test-support production feature, service engine, resources, solver or unsafe
-adapter code. Low-level decode deliberately does not authorize or check TTL.
-
-Validation passed: full workspace verify (including Clippy, Rust tests/docs/audit
-and expanded API guard), official Rust Branca vectors through the NIF, package
-round-trip/tamper/canonicality/argument tests, mixed-language DynamoDB gate
-(61 tests, zero failures, three exclusions), and a source-built production Mix
-release exercising its bundled NIF. Rustler/Jason remain compile-time dependencies.
-CI now provisions the native source toolchain for the Linux BEAM matrix.
-
-Subsequent CI at `4dea18f` passed all four Linux source-build matrix jobs;
-see [release readiness](RELEASE-READINESS.md) for the exact run and runtime pairs.
-Clean source archive fallback, precompiled artifacts and independent
-native-boundary security review remain release gates; no artifact was published.
+The initial implementation used a bounded, crypto-only NIF. The owner approved
+removing it after a compiler-free probe matched the Branca vectors and Rust
+BLAKE3 digests. Grouping Base62 digits removes the measured Branca minting
+penalty at typical cookie sizes. See [the crypto contract](CRYPTO-DEPENDENCIES.md)
+for providers, failure mapping and the required checks. No artifact was published.

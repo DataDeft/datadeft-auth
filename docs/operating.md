@@ -35,9 +35,9 @@ mise run verify
 `verify` runs fmt-check, clippy, test, test-default-features, docs, audit,
 token-core-guard, ts-verify, elixir-verify, spec, spec-mutants, release-check, and
 workflow-check, plus shared Rust/Elixir compatibility vectors. The Elixir
-gate requires Elixir >= 1.16 / OTP >= 26 and the workspace Rust toolchain to
-source-build the owner-approved tiny crypto NIF. CI provisions the runtime pairs
-and native source toolchain; clean precompiled consumers remain a release gate. See
+gate requires Elixir >= 1.16 / OTP >= 26. Rust is needed for the mixed-language
+repository checks, not for Elixir package builds. The Linux matrix verifies the
+Hex archive on BEAM images without a Rust toolchain. See
 [`hex/datadeft_auth`](../hex/datadeft_auth/README.md).
 
 `ts-verify` checks every TypeScript and JavaScript file against Prettier,

@@ -36,6 +36,21 @@ defmodule DatadeftAuth.Token.Base62Test do
     end
   end
 
+  test "only the most significant digit group can drop leading zeroes" do
+    radix = Integer.pow(62, 9)
+
+    for {number, encoded} <- [
+          {radix - 1, "zzzzzzzzz"},
+          {radix, "1000000000"},
+          {radix + 1, "1000000001"},
+          {radix * radix + 1, "1000000000000000001"}
+        ] do
+      bytes = :binary.encode_unsigned(number)
+      assert Base62.encode(bytes) == encoded
+      assert Base62.decode(encoded) == {:ok, bytes}
+    end
+  end
+
   test "bounded arbitrary nonzero-leading blobs round trip canonically" do
     for size <- [1, 2, 16, 45, 128, 1_069] do
       bytes = <<0xBA>> <> :binary.copy(<<0xAB>>, size - 1)

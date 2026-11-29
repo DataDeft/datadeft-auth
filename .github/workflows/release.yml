@@ -35,4 +35,4 @@ jobs:
           git merge-base --is-ancestor HEAD origin/main
       - run: mise run verify
       - run: mise run package-crates
-      - run: mise run hex-source-smoke
+      - run: mise run elixir-image-verify elixir:1.16.3-otp-26

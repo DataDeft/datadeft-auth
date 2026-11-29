@@ -53,8 +53,8 @@ The adapters are siblings. Neither adapter depends on the other. See
 
 The [Elixir package](hex/datadeft_auth/README.md) implements the Rust-compatible
 magic-link, session, PoW and shared DynamoDB flows without a separate process.
-A tiny Rustler NIF provides three crypto operations; service, storage and HTTP
-logic run in Elixir. Plug and signed AWS integrations are optional.
+The Hex package needs no Rust build or project-owned native artifacts. Plug and
+signed AWS integrations are optional.
 
 Try the [loopback Bandit example](hex/examples/bandit_magic_link/README.md)
 or see [migration from the old Port](hex/datadeft_auth/PORT-CUTOVER.md).

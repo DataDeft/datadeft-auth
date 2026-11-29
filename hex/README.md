@@ -4,8 +4,8 @@
 - [`examples/bandit_magic_link/`](examples/bandit_magic_link/README.md): runnable loopback-only Plug/Bandit consumer.
 
 All Elixir code, tests, examples and package-specific scripts live here. There is
-no Mix umbrella. A tiny owner-approved Rustler crypto NIF reuses the existing
-Rust core; services, storage and HTTP remain in Elixir. Root mise tasks
+no Mix umbrella, Port or project-owned NIF. The Hex package builds without
+Rust; OTP and BEAM dependencies implement the existing crypto. Root mise tasks
 orchestrate the package and mixed-language compatibility suite.
 
 The shared browser client stays in `packages/dd-protect-client/`; Rust libraries

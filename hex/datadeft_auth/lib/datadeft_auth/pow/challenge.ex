@@ -8,8 +8,7 @@ defmodule DatadeftAuth.PoW.Challenge do
   one challenge. It does not grant admission or spend the per-solve budget.
   """
 
-  alias DatadeftAuth.Native
-  alias DatadeftAuth.PoW.{ChallengeTime, Secret}
+  alias DatadeftAuth.PoW.{ChallengeTime, Hash, Secret}
 
   @max_difficulty 64
   @max_age 600
@@ -27,7 +26,7 @@ defmodule DatadeftAuth.PoW.Challenge do
     with :ok <- difficulty_bound(difficulty),
          :ok <- clock_bound(now_ms),
          {:ok, time} <- ChallengeTime.format(now_ms),
-         {:ok, chg} <- digest_hex("Time=" <> time <> ":Nonce=" <> hex(entropy)) do
+         {:ok, chg} <- Hash.hex("Time=" <> time <> ":Nonce=" <> hex(entropy)) do
       tag = secret |> tag(chg, difficulty, time) |> hex()
       {:ok, %{"chg" => chg, "dif" => difficulty, "tim" => time, "tag" => tag}}
     end
@@ -76,7 +75,7 @@ defmodule DatadeftAuth.PoW.Challenge do
          :ok <- fresh(age, max_age, skew),
          :ok <- difficulty_floor(dif, max(1, min_difficulty)),
          :ok <- check_work(chg, non, sol, dif, client_hash),
-         {:ok, tid} <- digest_hex(chg) do
+         {:ok, tid} <- Hash.hex(chg) do
       {:ok, %{tid: tid, mint_to_verify_ms: if(age < 0, do: nil, else: age)}}
     end
   end
@@ -98,13 +97,6 @@ defmodule DatadeftAuth.PoW.Challenge do
       equal(client_hash, :crypto.hash(:sha256, [chg, non]), :invalid_solution)
     else
       {:error, :invalid_solution}
-    end
-  end
-
-  defp digest_hex(input) do
-    case Native.blake3_hash(input) do
-      {:ok, digest} -> {:ok, hex(digest)}
-      {:error, _} -> {:error, :unavailable}
     end
   end
 

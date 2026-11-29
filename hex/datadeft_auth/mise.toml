@@ -22,18 +22,6 @@ run = "mix test --warnings-as-errors --only repository"
 description = "Mixed-language shared-counter tests (DynamoDB Local and Rust required)"
 run = "mix test --warnings-as-errors --only dynamodb"
 
-[tasks.native-release-smoke]
-description = "Source-build a production Mix release and exercise its bundled NIF"
-env = { MIX_ENV = "prod" }
-run = """
-mix release --overwrite
-_build/prod/rel/datadeft_auth/bin/datadeft_auth eval 'Code.require_file("scripts/native_smoke.exs")'
-"""
-
 [tasks.verify]
-description = "Check formatting, Rust NIF compilation and Elixir tests"
-run = """
-mix format --check-formatted
-mix compile --warnings-as-errors
-mix test --warnings-as-errors
-"""
+description = "Check formatting, compilation and Elixir tests"
+run = "sh scripts/verify.sh"

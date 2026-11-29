@@ -50,9 +50,9 @@ mise run ts-verify
 mise run publish-npm
 ```
 
-The former Elixir Port publication procedure no longer applies. The native
-Hex publication procedure is pending the precompiled artifact gates. Do not
-publish the current source-only preview archive. For local verification:
+The former Elixir Port publication procedure no longer applies. The Hex
+package needs no Rust toolchain or platform-specific artifacts. Do not publish
+preview metadata. To build and smoke-test the Hex archive without publishing:
 
 ```sh
 mise run hex-source-smoke
@@ -77,7 +77,7 @@ Before you publish, make sure that these conditions are true:
 3. The docs exist and the examples compile.
 4. The dependency and license audits (`cargo deny check`) passed.
 5. The archive verification (`package-crates`) passed for every crate.
-6. The Elixir archive, compiler-free native artifacts and consumer gates passed.
+6. The exact Elixir archive builds and runs in a clean Mix release without Rust.
 7. Two maintainers approved the release PR.
 8. The `release.yml` verification run on the tag is green.
 

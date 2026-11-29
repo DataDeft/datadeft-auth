@@ -1,10 +1,10 @@
 # Moving from the old Elixir Port binding
 
 The 0.8 package is not a drop-in replacement for the old `DatadeftAuth` process.
-Remove the Port child specification and its executable. The source build uses
-Rust to compile three bounded crypto operations; the bundled runtime uses no
-child process. Do not run the old and new implementations as Mix dependencies
-in the same application; they use the same OTP application name.
+Remove the Port child specification and its executable. The Hex package
+requires neither a Rust toolchain nor a child process. Do not run the old and
+new implementations as Mix dependencies in the same application; they use the
+same OTP application name.
 
 | Old Port operation | Native API |
 | --- | --- |

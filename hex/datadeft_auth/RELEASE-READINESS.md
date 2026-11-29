@@ -15,8 +15,9 @@ for release yet.** This is a feature-completeness decision, not a CI failure.
   baseline to main. The owner chose not to publish 0.7.1 to registries; 0.8.0
   is the next intended registry release. Preview package metadata follows
   main's 0.7.1 version until the final release process prepares the bump.
-- No 0.8.0 Hex release or native precompiled distribution has been published.
-  Prepare the 0.8.0 release PR only after implementation acceptance.
+- No 0.8.0 package has been published. The Elixir package has no project-owned
+  NIF; there is no precompiled artifact release to coordinate. Prepare the
+  0.8.0 release PR only after implementation acceptance.
 
 ## Verification evidence
 
@@ -31,10 +32,17 @@ passed for #45 at commit `4dea18f`:
 | Alpine, x86-64, Elixir 1.19 / OTP 28 | Passed |
 | Alpine, AArch64, Elixir 1.16.3 / OTP 26 | Passed |
 
-These matrix checks **source-build the NIF from the repository**. They do not
-prove precompiled artifact downloads, clean Hex archive/source fallback,
-browser login flows or production readiness. The cited run is evidence for that
-specific revision.
+These historical matrix checks built the former NIF from source. They do not
+prove the current compiler-free package, browser login flows or production
+readiness. The current matrix uses unmodified BEAM images, checks that Rust
+and Cargo are absent, and builds and runs the exact Hex archive in a clean
+consumer with no optional dependencies. The Debian Elixir 1.16.3/OTP 26 and
+Alpine Elixir 1.19/OTP 28 gates passed locally on ARM64 after removing the NIF.
+A separate Debian OTP 26 synthetic load probe
+used eight workers on four schedulers for 32,000 cookie and PoW crypto
+operations, including rejection of an invalid tag near the session-cookie
+limit. Per-operation p99 was below 0.6 ms in that run; these are crypto
+measurements, not end-to-end HTTP or production latency.
 
 At `726a145`, [run 46097066607](https://github.com/DataDeft/datadeft-auth/actions/runs/46097066607)
 passed all four source-build platform jobs. Local `mise run verify`,
@@ -63,7 +71,7 @@ can actually be used now, and [IMPLEMENTATION.md](IMPLEMENTATION.md) for details
 | Repository/admin behavior | Audited administration, re-enable fencing and revocation after partial failure pass DynamoDB Local checks. Rust and Elixir share one account across distinct-link contention; a racing login cannot leave a usable session after disable. |
 | Production AWS | Signed DynamoDB requests pass the shared local suite; SES and Secrets Manager pass injected-transport checks. Live AWS acceptance is still required. |
 | HTTP/application delivery | Plug magic-link/session and independent PoW helpers are implemented. Bandit uses the shared browser client. A browser run spanning both Rust and Elixir servers still remains. |
-| Native distribution | A clean Mix consumer builds and runs from the exact Hex source archive, without Plug or SigV4. Checksummed precompiled artifacts and compiler-free consumer builds are still required. |
+| Hex distribution | The package no longer ships native artifacts. The supported BEAM/Linux matrix must verify the exact archive in a clean consumer without Rust, Plug or SigV4. |
 | Acceptance/release | Independent security/API review, full final verification, supported artifact matrix, version/release metadata and release notes |
 
 ## Ready means

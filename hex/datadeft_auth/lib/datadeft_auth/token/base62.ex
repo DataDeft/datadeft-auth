@@ -7,20 +7,36 @@ defmodule DatadeftAuth.Token.Base62 do
   before decoding. Use hex/base64 for arbitrary byte strings.
   """
   @alphabet "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+  # Nine base-62 digits still fit in a small integer on 64-bit BEAM.
+  @group_width 9
+  @group_radix Integer.pow(62, @group_width)
 
   @spec encode(binary()) :: String.t()
   def encode(bytes) when is_binary(bytes) do
-    bytes |> :binary.decode_unsigned() |> digits([]) |> IO.iodata_to_binary()
+    bytes |> :binary.decode_unsigned() |> groups([]) |> IO.iodata_to_binary()
   end
 
   @spec decode(term()) :: {:ok, binary()} | {:error, :invalid_base62}
   def decode(encoded) when is_binary(encoded), do: number(encoded, 0)
   def decode(_), do: {:error, :invalid_base62}
 
-  defp digits(0, acc), do: acc
+  defp groups(value, acc) when value < @group_radix, do: digits(value, acc)
 
-  defp digits(value, acc),
-    do: digits(div(value, 62), [:binary.at(@alphabet, rem(value, 62)) | acc])
+  defp groups(value, acc) do
+    acc = fixed_digits(rem(value, @group_radix), @group_width, acc)
+    groups(div(value, @group_radix), acc)
+  end
+
+  defp digits(0, acc), do: acc
+  defp digits(value, acc), do: digits(div(value, 62), [digit(value) | acc])
+
+  # Interior groups are zero-padded; the most significant one is not.
+  defp fixed_digits(_, 0, acc), do: acc
+
+  defp fixed_digits(value, left, acc),
+    do: fixed_digits(div(value, 62), left - 1, [digit(value) | acc])
+
+  defp digit(value), do: :binary.at(@alphabet, rem(value, 62))
 
   defp number(<<>>, 0), do: {:ok, <<>>}
   defp number(<<>>, integer), do: {:ok, :binary.encode_unsigned(integer)}

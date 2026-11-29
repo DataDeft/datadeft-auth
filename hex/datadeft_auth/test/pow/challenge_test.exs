@@ -1,8 +1,7 @@
 defmodule DatadeftAuth.PoW.ChallengeTest do
   use ExUnit.Case, async: true
 
-  alias DatadeftAuth.Native
-  alias DatadeftAuth.PoW.{Challenge, Secret}
+  alias DatadeftAuth.PoW.{Challenge, Hash, Secret}
 
   @now 1_783_598_400_000
   @chg "c92da1677dc682632c77af723ed48d6ccd288ac1d99f68fcef2ff430433fd6f8"
@@ -97,14 +96,17 @@ defmodule DatadeftAuth.PoW.ChallengeTest do
              Challenge.verify(secret, invalid_leap, month_end, 120, 2)
   end
 
-  test "native wrapper copies only bounded binary inputs" do
-    assert {:ok, digest} = Native.blake3_hash("")
+  test "BLAKE3 accepts only bounded binary inputs and matches the Rust digest" do
+    assert Hash.hex("") ==
+             {:ok, "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"}
 
-    assert Base.encode16(digest, case: :lower) ==
-             "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"
+    longest = :binary.list_to_bin(Enum.to_list(0..67))
 
-    assert {:error, :invalid_input} = Native.blake3_hash(:not_a_binary)
-    assert {:error, :invalid_input} = Native.blake3_hash(:binary.copy("x", 69))
+    assert Hash.hex(longest) ==
+             {:ok, "8720b909015d7a29af3dd7a06f78729449f07bbcb56df6954c032c0920491406"}
+
+    assert {:error, :unavailable} = Hash.hex(:not_a_binary)
+    assert {:error, :unavailable} = Hash.hex(longest <> <<0>>)
   end
 
   defp solution(secret) do

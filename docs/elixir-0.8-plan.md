@@ -4,14 +4,11 @@ Status: owner-approved in the planning conversation, including byte-for-byte
 Rust parity and minimal additional Rust code. Crypto dependency selection and
 any project-specific native runtime component were separately gated below.
 
-Amendment approved by the owner in the implementation conversation: "approved,
-keep it extremely small and lean". A crypto-only Rustler NIF is now authorized,
-replacing the no-native/no-Rust-build requirement. Services and IO stay in Elixir;
-no Port, native auth engine or solver. The exact initial boundary, six-question
-justification, safety and build/release contract are recorded in
+The owner approved removing the former crypto-only Rustler bridge after a
+compiler-free parity and performance probe. Use OTP-backed JOSE and pure
+Elixir BLAKE3, without an alternate provider or data format. The decision and
+failure contract are recorded in
 [`hex/datadeft_auth/CRYPTO-DEPENDENCIES.md`](../hex/datadeft_auth/CRYPTO-DEPENDENCIES.md).
-This amendment supersedes the original no-NIF/no-Rust acceptance wording below;
-precompiled consumers plus a working source-build fallback replace that gate.
 Delivery: all 0.8 work is on `feat/elixir-0.8` in draft PR #45, including the
 foundation through `211b3e3`. The owner approved moving those commits off `main`
 after preserving them in the PR. The 0.7 baseline retains its unrelated URL
@@ -56,14 +53,9 @@ Use one Hex package, `datadeft_auth`, with separate Token, MagicLink.Core,
 MagicLink.Service, MagicLink.Plug, AWS, PoW.Core and PoW.Plug namespaces.
 Core functions receive time, entropy and loaded keys. Services use behaviours;
 adapters own IO. Plug supplies HTTP integration; Bandit runs the example only.
-No Phoenix, Port, worker-pool framework or optimization work. The approved
-crypto-only Rustler exception is limited to the native-boundary contract above. If implementation establishes that reuse is
-absolutely necessary, propose a tiny wrapper over the existing Rust libraries,
-limited to the specific missing operation. Obtain owner approval of its API,
-transport, build/deployment cost and safety implications before adding it. Never
-copy Rust authentication logic into a new wrapper implementation.
-Use OTP crypto where compatible. Do not claim deterministic secret zeroization
-on BEAM.
+No Phoenix, Port, project-owned NIF or worker-pool framework. Use OTP crypto
+where compatible and the two reviewed BEAM providers for the missing primitives.
+Do not claim deterministic secret zeroization on BEAM.
 
 ## Feature justification
 
@@ -74,15 +66,13 @@ on BEAM.
 3. Gap: the binding requires Rust and a transport process. A new incompatible
    format would prevent the required mixed-language deployment.
 4. Smallest solution: one Elixir package mirroring the existing layers and exact
-   formats, with shared compatibility vectors. Keeping the Port avoids a second
-   implementation but retains the unwanted subprocess. The approved amendment
-   reuses only crypto through a tiny NIF, retaining Elixir services and IO.
+   formats, with shared compatibility vectors. Keeping the Port or the NIF would
+   retain build and distribution requirements the BEAM providers avoid.
 5. Cost: maintaining two security implementations, exact crypto/framing parity,
    AWS dependencies and mixed-language integration tests. No format migration or
    speculative performance work.
 6. Proof: fixed-input byte comparisons, bidirectional verification, shared-table
-   race tests, browser interoperability, clean precompiled consumers and native
-   source-build fallback.
+   race tests, browser interoperability and a clean Hex consumer without Rust.
 
 ## Iterations (one PR)
 
@@ -100,8 +90,7 @@ on BEAM.
    writes before expanding to the full repository contract in iteration 6.
 3. **Prove crypto parity.** Implement canonical Base62, exact Branca
    XChaCha20-Poly1305 framing, HKDF/HMAC and BLAKE3 compatibility. Use OTP crypto
-   where compatible, and reuse existing Rust crypto through the approved tiny
-   NIF. Assess native build requirements and maintain shared test vectors.
+   where compatible, JOSE for the Branca AEAD and `b3` for bounded BLAKE3 hashes.
    Do not substitute AES-GCM or SHA-256 for existing algorithms. If a required
    primitive cannot reasonably be delivered without custom native code, stop for
    owner review rather than silently changing the scope or format.
@@ -123,8 +112,8 @@ on BEAM.
    rendering, authorization and edge controls.
 8. **Finish the single PR.** Remove dangling Port references in workspace tasks,
    CI, release checks and docs without disturbing unrelated staged changes. Check
-   Hex archive and Mix release consumers, native source fallback and precompiled
-   consumption without a Rust toolchain. Run `mise run verify`,
+   the exact Hex archive and a clean Mix release consumer without a Rust
+   toolchain. Run `mise run verify`,
    mixed-language tests and an independent security review. Document any checks
    that could not run. Version 0.8 through the repository's release process.
 
@@ -138,9 +127,8 @@ on BEAM.
 - Tamper, malformed input, expiry, replay, failure and concurrency tests pass.
 - GET never consumes; confirmation creates at most one session; logout revokes
   before cookie clearing; storage/limiter failures fail closed.
-- Rust is required for source builds and repository compatibility checks, not
-  in a bundled runtime release. Precompiled consumers and source-build fallback
-  must both pass clean-consumer tests before release.
+- Rust is required for mixed-language repository compatibility checks, not
+  for a Hex package build or a bundled Mix release.
 
 ## Implementation tracking
 
@@ -154,8 +142,6 @@ Shared vectors and parity checks live in
 - Scope and one-package namespace layout: approved by the owner.
 - Rust 0.7.0 is the frozen reference; review any reference changes explicitly.
 - Keep additional Rust limited to necessary compatibility-test glue over existing
-  libraries. The later owner-approved exception permits only the tiny crypto NIF,
-  not a second Rust authentication service.
-- Approve crypto dependencies after iteration 3's investigation. Standard OTP
-  native crypto is allowed. The crypto-only NIF decision is now approved as
-  described above; broader native scope still requires a separate decision.
+  libraries.
+- OTP-backed JOSE and pure-Elixir BLAKE3 are approved as described above.
+  A native extension or algorithm change requires a separate decision.

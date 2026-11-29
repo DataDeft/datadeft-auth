@@ -11,22 +11,12 @@ magic-link/session HTTP flow. See [AWS-INTEGRATION.md](AWS-INTEGRATION.md) for
 signed AWS HTTPS, [ADMIN-PARITY.md](ADMIN-PARITY.md) for audited admin operations,
 and [IMPLEMENTATION.md](IMPLEMENTATION.md) for the acceptance checklist.
 
-## 1. Develop against the full repository checkout
+## 1. Install the preview from a local path
 
-Keep the full repository available: the tiny native crate depends on the Rust
-core in `crates/`. A sparse checkout of just `hex/datadeft_auth/` is not enough.
-
-Requirements: Elixir >= 1.16, OTP >= 26, the Rust toolchain pinned in root
-`mise.toml`, and a native linker/toolchain. Ensure `cargo` is available in the
-shell where your consumer compiles. The local Hex archive includes the native
-sources and a Cargo lockfile; precompiled native distribution is not ready yet.
-
-From the repository root:
-
-```sh
-mise run elixir-verify
-mise -C hex/datadeft_auth run native-release-smoke
-```
+Requirements: Elixir >= 1.16, OTP >= 26, and OTP `:crypto` with ChaCha20 and
+ChaCha20-Poly1305. Building or running the Hex package does not require a Rust
+toolchain, platform-specific artifacts or a full repository checkout. Rust is
+needed only for repository checks that exercise both implementations.
 
 In a sibling application's `mix.exs`, add a local path dependency:
 
@@ -35,10 +25,7 @@ In a sibling application's `mix.exs`, add a local path dependency:
 ```
 
 Then use your application's normal `mix deps.get` and `mix compile` commands.
-The native library compiles at build time. A bundled Mix release needs the native
-library, but not a Rust compiler or separate Rust process at runtime. Build for
-the deployment OS/architecture/libc; do not copy a macOS artifact into Linux.
-To build a local, unpublished archive and exercise a clean source consumer:
+To build a local, unpublished archive and exercise a clean consumer:
 
 ```sh
 mise run hex-package      # writes target/hex/datadeft_auth-<version>.tar
@@ -46,9 +33,8 @@ mise run hex-source-smoke # unpacks the archive and builds a separate Mix releas
 ```
 
 Run these from the repository root. The archive consumer does not need a
-repository checkout, Plug, or the optional AWS signing dependency. It still
-needs Rust at build time. See [release readiness](RELEASE-READINESS.md) for
-revision-specific platform evidence and pending precompiled support.
+repository checkout, Rust, Plug, or the optional AWS signing dependency.
+See [release readiness](RELEASE-READINESS.md) for revision-specific evidence.
 
 ## 2. Email identity: available now
 
@@ -70,7 +56,7 @@ sensitive access, not something to put in logs.
 
 ## 3. Branca crypto: available now, not session authentication
 
-This is the tiny NIF's current public Elixir API. The following is a development
+This is the low-level Elixir API. The following is a development
 round-trip check, not a recipe for issuing login or session cookies. Run it in a
 script, not an interactive shell that prints secret assignments.
 
@@ -78,7 +64,7 @@ script, not an interactive shell that prints secret assignments.
 alias DatadeftAuth.Token.Branca
 
 # Ephemeral development key. Production must load stable, purpose-separated
-# secrets and use the higher-level keyring/cookie API once it is implemented.
+# secrets and use the higher-level keyring/cookie API.
 key = :crypto.strong_rand_bytes(32)
 now_unix = System.system_time(:second)
 payload = <<1, 2, 3>>
@@ -93,8 +79,8 @@ payload = <<1, 2, 3>>
 
 `encode/3` draws a fresh OS CSPRNG nonce internally. You do not choose the nonce.
 `decode/2` returns authenticated `{timestamp, nonce, plaintext}` and rejects
-wrong keys, tampering and noncanonical encodings. Calls run on dirty CPU
-schedulers; the wrapper delegates to the existing Rust token core.
+wrong keys, tampering and noncanonical encodings. The OTP-backed JOSE provider
+implements the same XChaCha20-Poly1305 AEAD as Rust.
 
 Limits: 32-byte key, at most 1024 plaintext bytes, at most 1437 token bytes, and
 a timestamp in `0..4_294_967_295`. Encode returns `{:error, :invalid_input}` for
@@ -111,9 +97,8 @@ the exact higher-level framing. `DatadeftAuth.Token.Keyring`,
 and freshness. For session admission use `DatadeftAuth.MagicLink.Service.Session`
 with an injected live session repository, not `SessionCookie.open/4` alone.
 
-Never print/log keys, tokens or plaintext. NIF load failure has no alternate
-crypto fallback. A native fault can crash BEAM; Rustler is not process isolation.
-See [CRYPTO-DEPENDENCIES.md](CRYPTO-DEPENDENCIES.md) for the safety contract.
+Never print/log keys, tokens or plaintext. Provider failures have no alternate
+crypto fallback. See [CRYPTO-DEPENDENCIES.md](CRYPTO-DEPENDENCIES.md).
 
 ## 4. DynamoDB storage: implemented boundary, application IO still required
 
@@ -244,9 +229,9 @@ From the repository root:
 mise run verify
 mise run compatibility-test
 mise run dynamodb-compatibility-test  # Docker required
-mise -C hex/datadeft_auth run native-release-smoke
+mise run hex-source-smoke
 ```
 
-No release is published by these tasks. Precompiled artifacts, clean archive
-consumers, cross-language browser/HTTP coverage and independent security
-review remain release acceptance gates.
+No release is published by these tasks. The clean archive, cross-language
+browser/HTTP coverage and independent security review are release acceptance
+gates.

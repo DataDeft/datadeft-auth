@@ -1,7 +1,7 @@
 defmodule DatadeftAuth.Compatibility.PoWTest do
   use ExUnit.Case, async: false
 
-  alias DatadeftAuth.PoW.{Challenge, ProofCookie, Secret}
+  alias DatadeftAuth.PoW.{Challenge, Hash, ProofCookie, Secret}
   alias DatadeftAuth.Token.Keyring
 
   @moduletag :repository
@@ -29,8 +29,7 @@ defmodule DatadeftAuth.Compatibility.PoWTest do
 
     assert tim == "2026-07-09T12:00:00.01Z"
 
-    {:ok, tid} = DatadeftAuth.Native.blake3_hash(chg)
-    tid = Base.encode16(tid, case: :lower)
+    {:ok, tid} = Hash.hex(chg)
     {:ok, v1} = ProofCookie.mint(ring, tid, nil, @seconds)
     {:ok, v2} = ProofCookie.mint(ring, tid, 255, @seconds)
     fields = [chg, tim, tag, ProofCookie.cookie_value(v1), ProofCookie.cookie_value(v2)]

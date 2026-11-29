@@ -52,7 +52,6 @@ datadeft-magic-link-axum     -> datadeft-magic-link-service
 datadeft-magic-link-aws      -> datadeft-magic-link-service
 datadeft-pow-core            -> datadeft-auth-token-core
 datadeft-pow-axum            -> datadeft-pow-core, datadeft-auth-token-core
-datadeft_auth_nif            -> datadeft-auth-token-core (crypto-only Elixir NIF)
 examples/*             -> adapter and service crates as needed
 ```
 

@@ -1,69 +1,49 @@
-# Crypto reuse: approved tiny Rust NIF
+# Crypto providers without a project-owned NIF
 
-Owner approval: implementation conversation, "approved, keep it extremely small
-and lean". Supersedes the no-Rust/native-dependency requirement and the earlier
-unapproved b3/JOSE proposal. Services, storage, HTTP and IO integrations stay in
-Elixir. Do not restore the Port or introduce a generic Rust service bridge.
+Owner approved removing the Rustler bridge from draft PR #45 after a
+compiler-free compatibility probe and a Base62 benchmark. This supersedes
+approval of the tiny Rust NIF; do not retain it as a fallback or restore the
+Port. Rust stays the reference implementation for every wire format.
 
-## Six-question justification
+## Feature justification
 
-1. Problem: Elixir cookies and PoW must match the existing Rust 0.7.0 crypto
-   exactly, without maintaining another cipher/hash implementation.
-2. Existing support: the Rust token and PoW core crates already implement the
-   required formats, checks and cryptography.
-3. Gap: OTP does not directly supply XChaCha20-Poly1305 or BLAKE3. BEAM packages
-   would add another implementation to review and keep compatible. Doing nothing
-   leaves the authentication package incomplete.
-4. Smallest solution: Rustler glue calling existing core functions only. Add
-   operations as needed, not a generic crypto facade. First slice: Branca encode
-   and decode. No resources, native key store, callbacks, processes, solver,
-   async runtime, AWS SDK or new authentication implementation.
-5. Cost: Rustler dependency, source-build Rust toolchain and native artifact
-   release/platform maintenance. A native fault can crash BEAM; Rustler is not
-   process isolation. BEAM copies cannot promise zeroization. Existing native
-   core buffers retain their own best-effort zeroization behavior.
-6. Proof: existing Rust fixed-input vectors through the boundary, round trips,
-   malformed/tampered/noncanonical/wrong-key inputs, independent CSPRNG nonces,
-   explicit input limits, dependency/API guards, source builds and full verify.
-   Clean Hex-archive consumers, precompiled artifacts and the platform matrix
-   remain acceptance gates before release, not assumptions of this first slice.
+1. **Problem:** Hex consumers need a straightforward installation on supported
+   BEAM runtimes, without a Rust compiler or platform-specific project artifacts.
+2. **Existing behavior:** The Rustler bridge reuses the Rust Branca and BLAKE3
+   implementations. It already produces compatible bytes and bounded work.
+3. **Gap:** Keeping the bridge requires source-build tooling or a checksummed
+   native release matrix. OTP `:crypto` does not directly provide XChaCha20-Poly1305
+   or BLAKE3, but the JOSE OTP backend and pure-Elixir `b3` provide the same
+   primitives without shipping native code. Doing nothing retains the toolchain
+   and artifact burden; no measured gain on normal cookies justified that cost.
+4. **Smallest change:** Use JOSE's OTP-backed provider for Branca, use `b3` for
+   the two bounded public PoW hashes, and encode Base62 in nine-digit groups.
+   Keep the same limits, error types, token bytes, storage and Rust APIs. Do not
+   change the algorithms, add a backend option, or introduce hand-written crypto.
+5. **Cost:** Two Hex dependencies replace Rustler. JOSE's backend module is
+   pinned and needs review on upgrades. OTP's crypto provider must support
+   ChaCha20 and ChaCha20-Poly1305. BEAM binaries do not promise deterministic
+   zeroization. Bounded Base62 work now runs on normal BEAM schedulers.
+6. **Proof:** Run Rust Branca vectors, canonicality and tamper tests, shared
+   cookie and PoW checks, mixed storage tests, an exact Hex-archive consumer in
+   a Rust-free release environment, and concurrent Linux latency checks.
 
-## Boundary and safety contract
+## Provider and failure contract
 
-- Native source: `native/datadeft_auth_nif/`; an unpublished workspace member.
-- Use the existing token core's production `branca::encode` / `branca::decode`.
-  Never enable `test-support` in the production dependency or expose fixed-nonce
-  minting. Native encode supplies OsRng; timestamp is an explicit u32 input.
-- Exactly two initial calls: encode returns a token binary; decode returns
-  `{timestamp, nonce, plaintext}`. Decode authenticates but intentionally does
-  not establish expiry, purpose, account or session validity. Higher cookie/core
-  APIs must impose those checks before any authentication use.
-- Key: exactly 32 bytes. Plaintext: at most 1024 bytes. Token: at most 1437 bytes,
-  matching the existing core caps. Check before copying or core work.
-- The PoW slice adds one BLAKE3 call using the same locked crate as Rust PoW.
-  It accepts at most 68 bytes (the longest canonical challenge preimage) and
-  returns the 32-byte digest. HMAC-SHA256, work verification, timestamps and
-  proof-cookie bodies remain in Elixir. No solver is exposed.
-- All calls run on dirty CPU schedulers. No unbounded input, solving loop,
-  network, clock, environment reads, logging or application callbacks. The only
-  IO is the OS entropy draw for encode, outside the deterministic core.
-- Decode arguments explicitly and return fixed error atoms; do not stringify
-  Rust/provider errors, keys, tokens or plaintext. Allocation failure fails closed.
-- No project-authored unsafe code. Rustler owns the established FFI machinery;
-  core crates retain their existing unsafe prohibition. No panic/unwrap/expect
-  in adapter production code. This does not guarantee native crash containment.
-- Borrow input binaries; do not retain them or introduce shared native state.
-  Return explicit binary copies only where the caller needs the result. Do not
-  claim deterministic zeroization in BEAM or for all intermediate native copies.
-- Fail closed on NIF load failure. No silent BEAM crypto/algorithm fallback.
-
-## Build and release
-
-The first slice builds from the repository with Rustler and the pinned workspace
-Rust toolchain, reusing local core path dependencies. No artifact is published by
-this work. Before release, produce checksummed precompiled artifacts for the
-supported targets and test clean source-archive/source-build fallback consumers.
-Do not publish an archive with broken repository-relative path dependencies.
-The initial local build is not proof of a working Hex distribution or of Linux
-minimum-runtime compatibility. Native artifact downloads and cross-compilation
-infrastructure are deliberately deferred until this bounded source slice passes.
+- `jose` 1.11.13: call the specific OTP-backed
+  `:jose_xchacha20_poly1305_crypto` module, not the global JOSE dispatcher.
+  Do not read or mutate JOSE's app-wide provider configuration. The backend
+  uses OTP ChaCha20 to derive the XChaCha subkey and OTP ChaCha20-Poly1305 for
+  authenticated encryption and tag checks. Provider errors fail closed; no
+  second provider is tried. Review those exported backend callbacks whenever
+  changing this pin.
+- Branca keeps the exact version byte, big-endian timestamp, 24-byte OTP CSPRNG
+  nonce, and authenticated header. Keep the 32-byte key, 1,024-byte plaintext,
+  and 1,437-character token bounds. Reject noncanonical tokens before AEAD.
+  Decode does not authorize or check freshness. No caller-supplied mint nonce.
+- `b3` 0.2.1: use its unkeyed 32-byte BLAKE3 output for the canonical PoW mint
+  input (at most 68 bytes) and the public challenge ID. The proof-of-work loop
+  still uses SHA-256, and tags still use HMAC-SHA256. No BLAKE3 key, solver, or
+  algorithm negotiation is exposed.
+- Never log tokens, keys, payloads or provider exceptions. JOSE is MIT-licensed
+  and `b3` is Apache-2.0-licensed; both versions are pinned in Mix.

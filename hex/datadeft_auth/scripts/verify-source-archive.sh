@@ -1,18 +1,22 @@
-#!/usr/bin/env bash
-set -euo pipefail
+#!/bin/sh
+set -eu
 
 scripts=$(cd "$(dirname "$0")" && pwd -P)
 consumer=$(mktemp -d)
 trap 'rm -rf "$consumer"' EXIT
 
-bash "$scripts/package-source.sh" "$consumer/datadeft_auth.tar"
+sh "$scripts/package-source.sh" "$consumer/datadeft_auth.tar"
 mkdir "$consumer/datadeft_auth"
-tar -xOf "$consumer/datadeft_auth.tar" contents.tar.gz | tar -xzf - -C "$consumer/datadeft_auth"
 cd "$consumer"
-cp datadeft_auth/native/Cargo.lock original-cargo.lock
+tar -xf datadeft_auth.tar contents.tar.gz
+tar -xzf contents.tar.gz -C datadeft_auth
+test ! -e datadeft_auth/native
+test ! -e datadeft_auth/priv
+test ! -e datadeft_auth/Cargo.toml
+test ! -e datadeft_auth/lib/datadeft_auth/native.ex
 
-# A separate project installed from the exact Hex contents, without any of
-# the repository, local dependencies, optional Plug or optional SigV4 code.
+# Install the exact Hex contents in a separate Mix release, without Plug or
+# SigV4. The platform CI runs this with neither Rust nor Cargo on PATH.
 cat > mix.exs <<'ELIXIR'
 defmodule ArchiveConsumer.MixProject do
   use Mix.Project
@@ -26,11 +30,8 @@ ELIXIR
 export MIX_ENV=prod
 mix deps.get
 mix release --overwrite
-cmp original-cargo.lock datadeft_auth/native/Cargo.lock
-DD_NATIVE_SMOKE="$scripts/native_smoke.exs" _build/prod/rel/archive_consumer/bin/archive_consumer eval '
-  unless Code.ensure_loaded?(Plug.Conn) or Code.ensure_loaded?(:aws_signature) do
-    Code.require_file(System.fetch_env!("DD_NATIVE_SMOKE"))
-  else
-    System.halt(1)
-  end
+DD_CRYPTO_SMOKE="$scripts/crypto_smoke.exs" _build/prod/rel/archive_consumer/bin/archive_consumer eval '
+  absent = [Plug.Conn, :aws_signature, Rustler, DatadeftAuth.Native]
+  if Enum.any?(absent, &Code.ensure_loaded?/1), do: System.halt(1)
+  Code.require_file(System.fetch_env!("DD_CRYPTO_SMOKE"))
 '
