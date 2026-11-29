@@ -1,15 +1,21 @@
-//! Structured authentication transaction error tests.
+//! Structured DynamoDB error classification tests.
 
 use std::io;
 
 use aws_sdk_dynamodb::error::{ErrorMetadata, SdkError};
+use aws_sdk_dynamodb::operation::put_item::PutItemError;
 use aws_sdk_dynamodb::operation::transact_write_items::TransactWriteItemsError;
+use aws_sdk_dynamodb::operation::update_item::UpdateItemError;
 use aws_sdk_dynamodb::types::CancellationReason;
-use aws_sdk_dynamodb::types::error::TransactionCanceledException;
+use aws_sdk_dynamodb::types::error::{
+    ConditionalCheckFailedException, TransactionCanceledException,
+};
 use datadeft_magic_link_service::CommitMagicLinkAuthenticationError;
 
 use super::{
-    classify_authentication_cancellation_codes, map_authentication_transact_write_items_error,
+    AwsAdapterError, classify_authentication_cancellation_codes,
+    map_admin_transact_write_items_error, map_authentication_transact_write_items_error,
+    map_put_item_error, map_update_item_error,
 };
 
 fn cancellation_reason(code: &str) -> CancellationReason {
@@ -18,6 +24,10 @@ fn cancellation_reason(code: &str) -> CancellationReason {
 
 fn transaction_canceled(codes: &[&str]) -> SdkError<TransactWriteItemsError, ()> {
     let reasons = codes.iter().map(|code| cancellation_reason(code)).collect();
+    canceled_with(reasons)
+}
+
+fn canceled_with(reasons: Vec<CancellationReason>) -> SdkError<TransactWriteItemsError, ()> {
     let exception = TransactionCanceledException::builder()
         .set_cancellation_reasons(Some(reasons))
         .build();
@@ -25,6 +35,10 @@ fn transaction_canceled(codes: &[&str]) -> SdkError<TransactWriteItemsError, ()>
         TransactWriteItemsError::TransactionCanceledException(exception),
         (),
     )
+}
+
+fn metadata(code: &str, message: &str) -> ErrorMetadata {
+    ErrorMetadata::builder().code(code).message(message).build()
 }
 
 fn service_error_with_code(code: &str) -> SdkError<TransactWriteItemsError, ()> {
@@ -180,4 +194,85 @@ fn authentication_cancellation_mapping_follows_the_rotation_create_layout() {
         classify_authentication_cancellation_codes(&throttled),
         CommitMagicLinkAuthenticationError::DependencyUnavailable
     );
+}
+
+#[test]
+fn write_mappers_accept_only_a_typed_or_exact_code_failed_condition() {
+    let typed = UpdateItemError::ConditionalCheckFailedException(
+        ConditionalCheckFailedException::builder().build(),
+    );
+    assert_eq!(
+        map_update_item_error(SdkError::service_error(typed, ())),
+        AwsAdapterError::ConditionalWriteFailed
+    );
+    for code in ["ConditionalCheckFailed", "ConditionalCheckFailedException"] {
+        let update = UpdateItemError::generic(metadata(code, ""));
+        assert_eq!(
+            map_update_item_error(SdkError::service_error(update, ())),
+            AwsAdapterError::ConditionalWriteFailed
+        );
+        let put = PutItemError::generic(metadata(code, ""));
+        assert_eq!(
+            map_put_item_error(SdkError::service_error(put, ())),
+            AwsAdapterError::ConditionalWriteFailed
+        );
+    }
+}
+
+/// Session revocation treats a failed condition as already revoked, so any
+/// other write failure must stay a failure whatever its diagnostic text says.
+#[test]
+fn write_mappers_ignore_failed_condition_text_in_other_errors() {
+    let text = "ConditionalCheckFailedException: The conditional request failed";
+    let update = UpdateItemError::generic(metadata("InternalServerError", text));
+    assert_eq!(
+        map_update_item_error(SdkError::service_error(update, ())),
+        AwsAdapterError::DependencyUnavailable
+    );
+    assert_eq!(
+        map_update_item_error(SdkError::<UpdateItemError, ()>::timeout_error(
+            io::Error::new(io::ErrorKind::TimedOut, text),
+        )),
+        AwsAdapterError::DependencyUnavailable
+    );
+    let put = PutItemError::generic(metadata("InternalServerError", text));
+    assert_eq!(
+        map_put_item_error(SdkError::service_error(put, ())),
+        AwsAdapterError::DependencyUnavailable
+    );
+}
+
+/// Admin transactions are `[update, audit put]`. Only a failed update with the
+/// audit put intact is "missing or already in state"; a bulk revoke skips it.
+#[test]
+fn admin_mapper_reads_only_a_failed_update_as_already_done() {
+    assert_eq!(
+        map_admin_transact_write_items_error(transaction_canceled(&[
+            "ConditionalCheckFailed",
+            "None"
+        ])),
+        AwsAdapterError::ConditionalWriteFailed
+    );
+    assert_eq!(
+        map_admin_transact_write_items_error(canceled_with(vec![
+            cancellation_reason("ConditionalCheckFailed"),
+            CancellationReason::builder().build(),
+        ])),
+        AwsAdapterError::ConditionalWriteFailed
+    );
+    for codes in [
+        &["None", "ConditionalCheckFailed"][..],
+        &["ConditionalCheckFailed", "ConditionalCheckFailed"],
+        &["ConditionalCheckFailed", "TransactionConflict"],
+        &["TransactionConflict", "None"],
+        &["ConditionalCheckFailed"],
+        &["ConditionalCheckFailed", "None", "None"],
+        &[],
+    ] {
+        assert_eq!(
+            map_admin_transact_write_items_error(transaction_canceled(codes)),
+            AwsAdapterError::DependencyUnavailable,
+            "{codes:?}"
+        );
+    }
 }

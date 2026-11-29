@@ -57,25 +57,26 @@ use aws_sdk_sesv2::operation::send_email::SendEmailError;
 
 #[cfg(feature = "aws")]
 pub(crate) fn map_get_item_error(error: SdkError<GetItemError>) -> AwsAdapterError {
-    classify_metadata(&error)
-        .unwrap_or_else(|| fallback_debug_classification(&format!("{error:?}")))
+    classify_metadata(&error).unwrap_or(AwsAdapterError::DependencyUnavailable)
 }
 
 #[cfg(feature = "aws")]
 pub(crate) fn map_scan_error(error: SdkError<ScanError>) -> AwsAdapterError {
-    classify_metadata(&error)
-        .unwrap_or_else(|| fallback_debug_classification(&format!("{error:?}")))
+    classify_metadata(&error).unwrap_or(AwsAdapterError::DependencyUnavailable)
 }
 
 #[cfg(feature = "aws")]
 pub(crate) fn map_query_error(error: SdkError<QueryError>) -> AwsAdapterError {
-    classify_metadata(&error)
-        .unwrap_or_else(|| fallback_debug_classification(&format!("{error:?}")))
+    classify_metadata(&error).unwrap_or(AwsAdapterError::DependencyUnavailable)
 }
 
-/// Map an admin mutation transaction failure. A failed condition means the
+/// Map an admin mutation transaction failure. The layout is `[update, audit
+/// put]` (`revoke_session_transaction`, `set_user_disabled_transaction`).
+/// Only a failed update condition, with the audit put not failing, means the
 /// target is missing or already in the requested state; the service tells the
-/// two apart. Other cancellations (conflicts, throttling) are retryable.
+/// two apart. A failed audit insert or any other cancellation (conflicts,
+/// throttling) is retryable: the update did not commit, so it must never read
+/// as already done.
 #[cfg(feature = "aws")]
 pub(crate) fn map_admin_transact_write_items_error<R>(
     error: SdkError<TransactWriteItemsError, R>,
@@ -86,14 +87,16 @@ where
     if let Some(TransactWriteItemsError::TransactionCanceledException(exception)) =
         error.as_service_error()
     {
-        let condition_failed = exception
+        let codes = exception
             .cancellation_reasons()
             .iter()
-            .any(|reason| reason.code() == Some("ConditionalCheckFailed"));
-        return if condition_failed {
-            AwsAdapterError::ConditionalWriteFailed
-        } else {
-            AwsAdapterError::DependencyUnavailable
+            .map(|reason| reason.code())
+            .collect::<Vec<_>>();
+        return match codes.as_slice() {
+            [Some("ConditionalCheckFailed"), Some("None") | None] => {
+                AwsAdapterError::ConditionalWriteFailed
+            }
+            _ => AwsAdapterError::DependencyUnavailable,
         };
     }
     match error.code() {
@@ -103,27 +106,34 @@ where
 }
 
 #[cfg(feature = "aws")]
-pub(crate) fn map_put_item_error(error: SdkError<PutItemError>) -> AwsAdapterError {
+pub(crate) fn map_put_item_error<R>(error: SdkError<PutItemError, R>) -> AwsAdapterError
+where
+    SdkError<PutItemError, R>: ProvideErrorMetadata,
+{
     if error
         .as_service_error()
         .is_some_and(PutItemError::is_conditional_check_failed_exception)
     {
         return AwsAdapterError::ConditionalWriteFailed;
     }
-    classify_metadata(&error)
-        .unwrap_or_else(|| fallback_debug_classification(&format!("{error:?}")))
+    classify_metadata(&error).unwrap_or(AwsAdapterError::DependencyUnavailable)
 }
 
 #[cfg(feature = "aws")]
-pub(crate) fn map_update_item_error(error: SdkError<UpdateItemError>) -> AwsAdapterError {
+/// Only the typed exception or the exact error code is a failed condition.
+/// Session revocation treats that as already revoked, so no other failure may
+/// be read as one, whatever its diagnostic text says.
+pub(crate) fn map_update_item_error<R>(error: SdkError<UpdateItemError, R>) -> AwsAdapterError
+where
+    SdkError<UpdateItemError, R>: ProvideErrorMetadata,
+{
     if error
         .as_service_error()
         .is_some_and(UpdateItemError::is_conditional_check_failed_exception)
     {
         return AwsAdapterError::ConditionalWriteFailed;
     }
-    classify_metadata(&error)
-        .unwrap_or_else(|| fallback_debug_classification(&format!("{error:?}")))
+    classify_metadata(&error).unwrap_or(AwsAdapterError::DependencyUnavailable)
 }
 
 #[cfg(feature = "aws")]
@@ -189,44 +199,21 @@ fn classify_authentication_cancellation_codes(
     }
 }
 
+/// Every SES failure is one retryable outbox outage; an email send has no
+/// condition to fail.
 #[cfg(feature = "aws")]
 pub(crate) fn map_ses_send_email_error(
-    error: aws_sdk_sesv2::error::SdkError<SendEmailError>,
+    _error: aws_sdk_sesv2::error::SdkError<SendEmailError>,
 ) -> AwsAdapterError {
-    if matches!(
-        error.code(),
-        Some(
-            "AccountSuspended"
-                | "BadRequestException"
-                | "LimitExceededException"
-                | "MailFromDomainNotVerifiedException"
-                | "MessageRejected"
-                | "NotFoundException"
-                | "SendingPausedException"
-                | "TooManyRequestsException"
-        )
-    ) {
-        return AwsAdapterError::DependencyUnavailable;
-    }
-    fallback_debug_classification(&format!("{error:?}"))
+    AwsAdapterError::DependencyUnavailable
 }
 
+/// Every Secrets Manager failure leaves the keys unloaded: retry later.
 #[cfg(feature = "aws")]
 pub(crate) fn map_secretsmanager_get_secret_value_error(
-    error: aws_sdk_secretsmanager::error::SdkError<GetSecretValueError>,
+    _error: aws_sdk_secretsmanager::error::SdkError<GetSecretValueError>,
 ) -> AwsAdapterError {
-    match error.code() {
-        Some(
-            "AccessDeniedException"
-            | "DecryptionFailure"
-            | "InternalServiceError"
-            | "InvalidParameterException"
-            | "InvalidRequestException"
-            | "ResourceNotFoundException"
-            | "ThrottlingException",
-        ) => AwsAdapterError::DependencyUnavailable,
-        Some(_) | None => fallback_debug_classification(&format!("{error:?}")),
-    }
+    AwsAdapterError::DependencyUnavailable
 }
 
 #[cfg(feature = "aws")]
@@ -240,15 +227,6 @@ where
         }
         Some("TransactionCanceledException") => Some(AwsAdapterError::DependencyUnavailable),
         Some(_) | None => None,
-    }
-}
-
-#[cfg(feature = "aws")]
-fn fallback_debug_classification(debug: &str) -> AwsAdapterError {
-    if debug.contains("ConditionalCheckFailed") {
-        AwsAdapterError::ConditionalWriteFailed
-    } else {
-        AwsAdapterError::DependencyUnavailable
     }
 }
 
