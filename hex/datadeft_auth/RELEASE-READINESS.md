@@ -55,9 +55,9 @@ of an invalid tag near the session-cookie limit. Per-operation p99 was below
 
 1. **Cross-server browser test:** hand off an in-flight magic-link login across
    Axum and Bandit behind one origin and against the same DynamoDB table.
-   Exercise both directions, rolling keys, shared PoW budget and server-side
-   revocation observed by both backends. The unit/vector, mixed DynamoDB and
-   Bandit-only browser evidence does not establish this.
+   `mise run browser-compatibility-test` covers Axum landing → Bandit
+   confirmation, protected access on both and replay refusal. The reverse
+   handoff, rolling keys, shared PoW exhaustion and cross-server logout remain.
 2. **Live AWS sandbox:** maintainers validate regional HTTPS, IAM and temporary
    credentials, DynamoDB operations, SES delivery, and Secrets Manager
    current/previous-key resolution and rotation using synthetic data.

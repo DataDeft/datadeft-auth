@@ -16,7 +16,15 @@ workspace = true
 name = "axum-magic-link"
 path = "src/main.rs"
 
+[features]
+browser-fixture = ["dep:aws-sdk-dynamodb", "datadeft-magic-link-aws/aws"]
+
+[[example]]
+name = "browser-fixture"
+required-features = ["browser-fixture"]
+
 [dependencies]
+aws-sdk-dynamodb = { workspace = true, optional = true, features = ["default-https-client"] }
 axum = "0.8"
 base64 = "0.22"
 # The minimal consumer dependency set: the service crate re-exports the keyring

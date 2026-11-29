@@ -46,7 +46,8 @@ accepted current session identifier.
 - [x] Branca/Base62, cookie framing, purpose/key-ID derivation and bidirectional cookie exchange.
 - [x] Bidirectional PoW challenge and v1/v2 proof-cookie exchange.
 - [x] Shared browser client and PoW admission in the Bandit Chromium smoke.
-- [ ] Browser interoperability across Rust and Elixir servers.
+- [x] Chromium landing on Axum, explicit confirmation on Bandit, shared session and replay refusal (`mise run browser-compatibility-test`).
+- [ ] Reverse browser handoff, shared PoW exhaustion and logout observed on both servers.
 - [x] Locale and country policy in service tests.
 - [x] HTTP parsing, cookie policy, CSRF and refusal behavior in adapter tests and the Bandit smoke.
 - [ ] Live AWS acceptance and independent security/API review.

@@ -30,7 +30,7 @@ pub(super) async fn me(State(state): State<AppState>, headers: HeaderMap) -> Res
                 cookie.as_str(),
                 country.as_deref(),
                 auth_state.session_keyring.as_ref(),
-                &auth_state.auth,
+                auth_state.auth.as_ref(),
                 &LocalClock,
                 &auth_state.config,
             )
@@ -87,7 +87,7 @@ pub(super) async fn me(State(state): State<AppState>, headers: HeaderMap) -> Res
 pub(super) async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Response {
     // A cross-site logout is the app's own refusal: 403 is the app's status,
     // which the library never sends.
-    if !is_same_origin_post(&headers) {
+    if !is_same_origin_post(&headers, &state.origin) {
         return (StatusCode::FORBIDDEN, "forbidden\n").into_response();
     }
 
@@ -101,7 +101,7 @@ pub(super) async fn logout(State(state): State<AppState>, headers: HeaderMap) ->
             validate_session_for_logout(
                 cookie.as_str(),
                 auth_state.session_keyring.as_ref(),
-                &auth_state.auth,
+                auth_state.auth.as_ref(),
                 &LocalClock,
                 &auth_state.config,
             )

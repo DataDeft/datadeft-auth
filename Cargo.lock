@@ -453,6 +453,7 @@ dependencies = [
 name = "axum-magic-link"
 version = "0.7.1"
 dependencies = [
+ "aws-sdk-dynamodb",
  "axum",
  "base64",
  "datadeft-magic-link-aws",

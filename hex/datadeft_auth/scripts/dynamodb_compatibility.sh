@@ -4,11 +4,13 @@ set -euo pipefail
 # Run from the repository root via mise. Own only this disposable container.
 mode=${1:-mixed}
 case "$mode" in
-  mixed|rust) ;;
-  *) printf '%s\n' 'usage: dynamodb_compatibility.sh [mixed|rust]' >&2; exit 2 ;;
+  mixed|rust)
+    cargo test -p datadeft-magic-link-aws --features aws --test dynamodb_local --no-run ;;
+  browser)
+    cargo build -p axum-magic-link --features browser-fixture --example browser-fixture
+    mise -C hex/examples/bandit_magic_link run browser-compatibility-setup ;;
+  *) printf '%s\n' 'usage: dynamodb_compatibility.sh [mixed|rust|browser]' >&2; exit 2 ;;
 esac
-
-cargo test -p datadeft-magic-link-aws --features aws --test dynamodb_local --no-run
 container=$(docker run --rm -d -p 127.0.0.1::8000 amazon/dynamodb-local:3.3.1 \
   -jar DynamoDBLocal.jar -inMemory -sharedDb)
 trap 'docker stop "$container" >/dev/null' EXIT
@@ -29,6 +31,7 @@ if [ "$ready" != true ]; then
 fi
 case "$mode" in
   mixed) mise -C hex/datadeft_auth run dynamodb-compatibility-test ;;
+  browser) mise -C hex/examples/bandit_magic_link run browser-compatibility ;;
   rust)
     cargo test -p datadeft-magic-link-aws --features aws --test dynamodb_local \
       -- --ignored --skip shared_elixir_counters --test-threads 1

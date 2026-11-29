@@ -25,8 +25,8 @@ async fn logged_in_from(
 ) -> (String, datadeft_magic_link_service::SessionId) {
     let mut rng = OsRng;
     MagicLinkRequestService {
-        magic_links: &state.auth,
-        limiter: &state.auth,
+        magic_links: state.auth.as_ref(),
+        limiter: state.auth.as_ref(),
         outbox: &state.outbox,
         clock: &LocalClock,
         rng: &mut rng,
@@ -145,7 +145,7 @@ async fn logout_revokes_a_country_pinned_session_from_anywhere() {
             &cookie,
             None,
             state.session_keyring.as_ref(),
-            &state.auth,
+            state.auth.as_ref(),
             &LocalClock,
             &state.config,
         )

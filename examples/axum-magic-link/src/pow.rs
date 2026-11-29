@@ -6,7 +6,6 @@ use axum::extract::{Request, State};
 use axum::http::StatusCode;
 use axum::http::header::SET_COOKIE;
 use axum::response::{IntoResponse, Response};
-use datadeft_magic_link_aws::FakeDynamoDbAuthStore;
 use datadeft_magic_link_axum::{APPLICATION_JSON, MagicLinkHttpError, guarded_body};
 use datadeft_magic_link_service::{RateLimitDecision, RateLimitKey, RateLimiter};
 use datadeft_pow_axum::{
@@ -15,6 +14,7 @@ use datadeft_pow_axum::{
 };
 use rand_core::{OsRng, RngCore};
 
+use super::AuthStore;
 use super::state::AppState;
 use super::util::current_unix_millis;
 
@@ -66,7 +66,7 @@ pub(super) async fn pow_validate(State(state): State<AppState>, request: Request
 /// The per-solve budget over the shared limiter's lifetime counter
 /// (docs/integration.md, "Per-solve budget"). With DynamoDB, the same few
 /// lines run over `DynamoDbAuthStore`.
-pub(super) struct SharedProofBudget<'a>(pub(super) &'a FakeDynamoDbAuthStore);
+pub(super) struct SharedProofBudget<'a>(pub(super) &'a AuthStore);
 
 impl ProofBudget for SharedProofBudget<'_> {
     async fn spend(

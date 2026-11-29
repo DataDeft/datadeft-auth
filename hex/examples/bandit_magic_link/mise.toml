@@ -40,3 +40,16 @@ npx --no-install playwright install chromium --only-shell
 description = "Start Bandit and test PoW, confirmation and logout in Chromium"
 depends = ["assets"]
 run = "node scripts/browser-test.mjs"
+
+[tasks.browser-compatibility-setup]
+description = "Build the test-only Bandit fixture and install Chromium"
+depends = ["assets", "browser-setup"]
+env = { MIX_ENV = "test" }
+run = """
+mix deps.get
+mix compile --warnings-as-errors
+"""
+
+[tasks.browser-compatibility]
+description = "Run the fixtures (normally started by the root browser-compatibility-test task)"
+run = "node scripts/browser-compatibility.mjs"

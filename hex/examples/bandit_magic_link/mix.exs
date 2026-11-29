@@ -8,6 +8,7 @@ defmodule BanditMagicLink.MixProject do
       elixir: "~> 1.16",
       deps: [
         {:datadeft_auth, path: "../../datadeft_auth"},
+        {:aws_signature, "~> 0.4.3", only: :test},
         {:bandit, "~> 1.15 and >= 1.15.0"},
         {:plug, "~> 1.20 and >= 1.20.4"}
       ]

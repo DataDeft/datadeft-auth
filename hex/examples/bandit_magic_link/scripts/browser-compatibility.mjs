@@ -1,0 +1,304 @@
+import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createServer, request } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright";
+
+const repo = fileURLToPath(new URL("../../../../", import.meta.url));
+const loopback = "127.0.0.1";
+const endpoint = process.env.DYNAMODB_LOCAL_ENDPOINT;
+const table = `dd-browser-${randomBytes(8).toString("hex")}`;
+const openPath = "/auth/magic-link/open";
+const confirmPath = "/auth/magic-link/confirm";
+const consumePath = "/auth/magic-link/consume";
+const completePath = "/auth/magic-link/complete";
+const children = [];
+const fixtures = {};
+const axum = "axum";
+const bandit = "bandit";
+const routes = new Map();
+const timeout = 15_000;
+let origin;
+let scratch;
+let browser;
+let phase = "initialize the harness";
+
+class CheckFailed extends Error {}
+function check(condition, message) {
+  if (!condition) throw new CheckFailed(message);
+}
+
+// Dispatch is controlled by the runner, not by an HTTP header, URL parameter,
+// browser cookie, or endpoint. Forward the browser's Host/Origin/Cookie as-is.
+const proxy = createServer((incoming, outgoing) => {
+  if (!incoming.url?.startsWith("/") || incoming.headers.host !== new URL(origin).host) {
+    outgoing.writeHead(400).end();
+    return;
+  }
+  const path = incoming.url.split("?", 1)[0];
+  const backend = routes.get(path) ?? bandit;
+  if (!fixtures[backend]) {
+    outgoing.writeHead(503).end();
+    return;
+  }
+  const upstream = request(
+    {
+      host: loopback,
+      port: fixtures[backend],
+      method: incoming.method,
+      path: incoming.url,
+      headers: incoming.headers,
+    },
+    (reply) => {
+      outgoing.writeHead(reply.statusCode, reply.headers);
+      reply.on("error", () => outgoing.destroy());
+      reply.pipe(outgoing);
+    },
+  );
+  upstream.setTimeout(timeout, () => upstream.destroy());
+  upstream.on("error", () => {
+    if (outgoing.headersSent) outgoing.destroy();
+    else outgoing.writeHead(502).end();
+  });
+  outgoing.on("close", () => upstream.destroy());
+  incoming.pipe(upstream);
+});
+
+function fixture(name, program, args, options) {
+  const child = spawn(program, args, { ...options, detached: true, stdio: ["ignore", "pipe", "ignore"] });
+  children.push(child);
+  const lines = createInterface({ input: child.stdout });
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("fixture startup timeout")), 45_000);
+    child.once("error", reject);
+    child.once("exit", () => {
+      clearTimeout(timer);
+      reject(new Error("fixture exited"));
+    });
+    lines.on("line", (line) => {
+      const port = /^ready (\d+)$/.exec(line)?.[1];
+      if (port) {
+        fixtures[name] = Number(port);
+        clearTimeout(timer);
+        resolve();
+      }
+    });
+  });
+}
+
+function stop(child, signal) {
+  if (!child.pid) return;
+  try {
+    process.kill(-child.pid, signal);
+  } catch (error) {
+    if (error.code !== "ESRCH") throw error;
+  }
+}
+
+async function cleanup() {
+  children.forEach((child) => stop(child, "SIGTERM"));
+  try {
+    await browser?.close();
+  } finally {
+    children.forEach((child) => stop(child, "SIGKILL"));
+    proxy.closeAllConnections();
+    if (proxy.listening) await new Promise((resolve) => proxy.close(resolve));
+    if (scratch) await rm(scratch, { recursive: true, force: true });
+  }
+}
+
+for (const signal of ["SIGTERM", "SIGINT"]) {
+  process.once(signal, async () => {
+    await cleanup();
+    process.exit(signal === "SIGINT" ? 130 : 143);
+  });
+}
+
+async function ddb(operation, input) {
+  const response = await fetch(endpoint, {
+    method: "POST",
+    redirect: "error",
+    signal: AbortSignal.timeout(timeout),
+    headers: {
+      "content-type": "application/x-amz-json-1.0",
+      "x-amz-target": `DynamoDB_20120810.${operation}`,
+      // The disposable loopback server requires the syntax, not real credentials.
+      authorization:
+        "AWS4-HMAC-SHA256 Credential=local/19700101/local/dynamodb/aws4_request, SignedHeaders=host, Signature=" +
+        "0".repeat(64),
+    },
+    body: JSON.stringify({ TableName: table, ...input }),
+  });
+  check(response.ok, `DynamoDB Local ${operation} failed`);
+  return response.json();
+}
+
+async function countSessions() {
+  const { Count } = await ddb("Scan", {
+    ConsistentRead: true,
+    Select: "COUNT",
+    FilterExpression: "begins_with(pk, :prefix)",
+    ExpressionAttributeValues: { ":prefix": { S: "SESSION#" } },
+  });
+  return Count;
+}
+
+async function secretDocument(kid) {
+  const mint = Math.floor(Date.now() / 1000) + 3600;
+  const document = { kid, mint_until_unix: mint, verify_until_unix: mint + 31 * 86_400 };
+  for (const field of [
+    "magic_link_lookup_hmac_b64",
+    "storage_hmac_b64",
+    "session_cookie_root_b64",
+    "magic_link_confirm_cookie_root_b64",
+    "pow_challenge_secret_b64",
+    "pow_proof_cookie_root_b64",
+  ]) {
+    document[field] = randomBytes(32).toString("base64");
+  }
+  const file = join(scratch, `${kid}.json`);
+  await writeFile(file, JSON.stringify(document), { mode: 0o600 });
+  return file;
+}
+
+async function cookie(context, name) {
+  return (await context.cookies()).find((entry) => entry.name === name);
+}
+
+async function requestLink(page) {
+  const response = await page.goto(origin + "/");
+  check(response.status() === 200, "request form did not load");
+  await page.getByLabel("Accept the demo terms").check();
+  await page.getByLabel("Accept the demo privacy policy").check();
+  await page.getByRole("button", { name: "Request sign-in link" }).click();
+  await page.getByText("Request accepted.", { exact: false }).waitFor();
+  const inbox = await fetch(`http://${loopback}:${fixtures.axum}/dev/latest-magic-link`, {
+    redirect: "error",
+    signal: AbortSignal.timeout(timeout),
+  });
+  const link = /href="(\/auth\/magic-link\/open\?token=[A-Za-z0-9._-]+)"/.exec(await inbox.text())?.[1];
+  check(inbox.ok && link, "Axum did not deliver a synthetic link");
+  return origin + link;
+}
+
+async function checkSession(page, expected = 200) {
+  for (const protectedPath of ["/dev/me", "/me"]) {
+    const response = await page.goto(origin + protectedPath);
+    check(response.status() === expected, `Unexpected session decision at ${protectedPath}`);
+    if (expected === 401) {
+      check((await response.headerValue("www-authenticate")) === "DD-Session", "wrong session scheme");
+    } else {
+      check((await page.locator("body").textContent()).includes("alice@example.test"), "wrong session account");
+    }
+  }
+}
+
+try {
+  check(/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(endpoint), "DynamoDB Local loopback endpoint required");
+  await new Promise((resolve, reject) => {
+    proxy.once("error", reject);
+    proxy.listen(0, loopback, resolve);
+  });
+  origin = `http://${loopback}:${proxy.address().port}`;
+  scratch = await mkdtemp(join(tmpdir(), "dd-auth-browser-"));
+  const active = await secretDocument("browser-old");
+  await ddb("CreateTable", {
+    BillingMode: "PAY_PER_REQUEST",
+    AttributeDefinitions: ["pk", "sk"].map((AttributeName) => ({ AttributeName, AttributeType: "S" })),
+    KeySchema: [
+      { AttributeName: "pk", KeyType: "HASH" },
+      { AttributeName: "sk", KeyType: "RANGE" },
+    ],
+  });
+
+  phase = "start the Axum and Bandit fixtures";
+  const env = {
+    ...process.env,
+    MIX_ENV: "test",
+    DD_BROWSER_ORIGIN: origin,
+    DD_BROWSER_TABLE: table,
+    DD_BROWSER_TMP: scratch,
+    DD_BROWSER_ACTIVE: active,
+  };
+  await Promise.all([
+    fixture(
+      axum,
+      "cargo",
+      ["run", "--quiet", "-p", "axum-magic-link", "--features", "browser-fixture", "--example", "browser-fixture"],
+      { cwd: repo, env },
+    ),
+    fixture(bandit, "mix", ["run", "--no-start", "--no-halt", "scripts/browser_fixture.exs"], { env }),
+  ]);
+  for (const path of ["/auth/pow/create", "/auth/pow/validate", "/auth/magic-link/request", openPath, "/dev/me"]) {
+    routes.set(path, axum);
+  }
+
+  phase = "request a link on Axum with the shared Chromium worker";
+  browser = await chromium.launch();
+  const human = await browser.newContext();
+  const scanner = await browser.newContext();
+  human.setDefaultTimeout(timeout);
+  scanner.setDefaultTimeout(timeout);
+  const page = await human.newPage();
+  const link = await requestLink(page);
+
+  phase = "Axum landing is scanner-safe and leaves the link usable";
+  const preview = await scanner.newPage();
+  await preview.goto(link);
+  check(preview.url() === origin + confirmPath, "landing retained the link URL");
+  await preview.getByRole("button", { name: "Continue sign in" }).waitFor();
+  check(!(await cookie(scanner, "dd_session")), "scanner GET minted a session cookie");
+  await checkSession(preview, 401);
+  check((await countSessions()) === 0, "scanner GET wrote a session");
+  await scanner.close();
+
+  phase = "Axum landing transfers the flow to Bandit for explicit confirmation";
+  await page.goto(link);
+  const button = page.getByRole("button", { name: "Continue sign in" });
+  await button.waitFor();
+  check((await page.locator("#account").textContent()) === "a•••••@example.test", "wrong confirmation account");
+  const confirmation = await page.locator('[name="confirmation"]').inputValue();
+  const flow = await cookie(human, "dd_auth_confirm");
+  check(flow?.httpOnly && flow.path === "/auth", "missing or invalid flow cookie");
+  check(!(await cookie(human, "dd_session")), "browser landing minted a session before confirmation");
+  const [confirmed] = await Promise.all([
+    page.waitForResponse(
+      (response) => response.url() === origin + consumePath && response.request().method() === "POST",
+    ),
+    page.waitForURL(origin + completePath),
+    button.click(),
+  ]);
+  check(confirmed.status() === 303, "explicit confirmation did not redirect");
+  const session = await cookie(human, "dd_session");
+  check(session?.httpOnly && session.path === "/" && session.sameSite === "Lax", "missing or invalid session cookie");
+  check(!(await cookie(human, "dd_auth_confirm")), "confirmation did not clear the flow cookie");
+  await checkSession(page);
+  check((await cookie(human, "dd_session"))?.value === session.value, "protected pages did not use the same cookie");
+  check((await countSessions()) === 1, "confirmation did not write exactly one session");
+
+  phase = "replay the pre-consumption flow on both servers";
+  for (const backend of [axum, bandit]) {
+    routes.set(consumePath, backend);
+    const replay = await fetch(origin + consumePath, {
+      method: "POST",
+      redirect: "manual",
+      signal: AbortSignal.timeout(timeout),
+      headers: { origin, cookie: `dd_auth_confirm=${flow.value}`, "content-type": "application/json" },
+      body: JSON.stringify({ confirmation }),
+    });
+    check(replay.status === 400, `Confirmation replay was not refused on ${backend}`);
+    check(!replay.headers.getSetCookie().some((c) => c.startsWith("dd_session=")), "replay minted a session cookie");
+  }
+  check((await countSessions()) === 1, "replay wrote another session");
+  console.log("Chromium: Axum landing → Bandit confirmation, shared session and replay refusal passed.");
+} catch (error) {
+  // Never dump Playwright errors or fixture logs: either can contain bearers.
+  console.error(error instanceof CheckFailed ? error.message : `Browser compatibility failed: ${phase}.`);
+  process.exitCode = 1;
+} finally {
+  await cleanup();
+}
