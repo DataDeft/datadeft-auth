@@ -5,6 +5,7 @@ defmodule DatadeftAuth.AWS.DynamoDB.Admin do
   below are trusted service IO, not client-facing authorization.
   """
   @behaviour DatadeftAuth.MagicLink.Service.Admin
+  import DatadeftAuth.AWS.DynamoDB.Items, only: [number: 1, string: 1]
   alias DatadeftAuth.AWS.DynamoDB.{Items, Keys, Rotation}
   alias DatadeftAuth.MagicLink.Core.Email
   alias DatadeftAuth.MagicLink.Service.Admin.{Actor, Event, SessionSummary, UserSummary}
@@ -40,7 +41,7 @@ defmodule DatadeftAuth.AWS.DynamoDB.Admin do
       "Scan",
       %{
         "FilterExpression" => "entity_type = :profile",
-        "ExpressionAttributeValues" => %{":profile" => s("user_profile")}
+        "ExpressionAttributeValues" => %{":profile" => string("user_profile")}
       },
       cursor,
       limit,
@@ -58,7 +59,7 @@ defmodule DatadeftAuth.AWS.DynamoDB.Admin do
       %{
         "FilterExpression" =>
           "entity_type = :session AND expires_at_unix >= :now AND attribute_not_exists(revoked_at_unix)",
-        "ExpressionAttributeValues" => %{":session" => s("session"), ":now" => n(now)}
+        "ExpressionAttributeValues" => %{":session" => string("session"), ":now" => number(now)}
       },
       cursor,
       limit,
@@ -87,9 +88,9 @@ defmodule DatadeftAuth.AWS.DynamoDB.Admin do
           "Key" => Keys.profile(event.user),
           "ExpressionAttributeValues" =>
             Map.merge(values, %{
-              ":profile" => s("user_profile"),
-              ":user" => s(UserId.value(event.user)),
-              ":at" => n(event.at)
+              ":profile" => string("user_profile"),
+              ":user" => string(UserId.value(event.user)),
+              ":at" => number(event.at)
             })
         })
 
@@ -109,10 +110,10 @@ defmodule DatadeftAuth.AWS.DynamoDB.Admin do
         "ConditionExpression" =>
           "entity_type = :session AND user_id = :user AND attribute_not_exists(revoked_at_unix)",
         "ExpressionAttributeValues" => %{
-          ":at" => n(event.at),
-          ":actor" => s(event.actor.id),
-          ":session" => s("session"),
-          ":user" => s(UserId.value(event.user))
+          ":at" => number(event.at),
+          ":actor" => string(event.actor.id),
+          ":session" => string("session"),
+          ":user" => string(UserId.value(event.user))
         }
       }
 
@@ -128,7 +129,7 @@ defmodule DatadeftAuth.AWS.DynamoDB.Admin do
        "ConditionExpression" => @profile_condition,
        "UpdateExpression" =>
          "SET disabled = :true, disabled_at_unix = if_not_exists(disabled_at_unix, :at), disabled_by = if_not_exists(disabled_by, :actor) ADD admin_version :one"
-     }, %{":true" => %{"BOOL" => true}, ":actor" => s(actor), ":one" => n(1)}}
+     }, %{":true" => %{"BOOL" => true}, ":actor" => string(actor), ":one" => number(1)}}
   end
 
   defp profile_update(%Event{action: :enable_user}, expected)
@@ -136,14 +137,14 @@ defmodule DatadeftAuth.AWS.DynamoDB.Admin do
     values = %{
       ":true" => %{"BOOL" => true},
       ":false" => %{"BOOL" => false},
-      ":next" => n(expected + 1)
+      ":next" => number(expected + 1)
     }
 
     {condition, values} =
       if expected == 0 do
         {"attribute_not_exists(admin_version)", values}
       else
-        {"admin_version = :expected", Map.put(values, ":expected", n(expected))}
+        {"admin_version = :expected", Map.put(values, ":expected", number(expected))}
       end
 
     {:ok,
@@ -195,21 +196,21 @@ defmodule DatadeftAuth.AWS.DynamoDB.Admin do
     time = event.at |> Integer.to_string() |> String.pad_leading(20, "0")
 
     %{
-      "pk" => s("AUDIT#" <> id),
-      "sk" => s("EVENT#" <> time <> "#" <> event.id),
-      "entity_type" => s("admin_event"),
-      "event_id" => s(event.id),
-      "at_unix" => n(event.at),
-      "action" => s(Atom.to_string(event.action)),
-      "user_id" => s(id),
-      "actor_id" => s(event.actor.id)
+      "pk" => string("AUDIT#" <> id),
+      "sk" => string("EVENT#" <> time <> "#" <> event.id),
+      "entity_type" => string("admin_event"),
+      "event_id" => string(event.id),
+      "at_unix" => number(event.at),
+      "action" => string(Atom.to_string(event.action)),
+      "user_id" => string(id),
+      "actor_id" => string(event.actor.id)
     }
     |> put_optional("actor_reason", event.actor.reason)
     |> put_optional("session_handle", event.session)
   end
 
   defp put_optional(item, _key, nil), do: item
-  defp put_optional(item, key, value), do: Map.put(item, key, s(value))
+  defp put_optional(item, key, value), do: Map.put(item, key, string(value))
 
   defp list_sessions(store, id, start, acc) do
     pk = "USER#" <> UserId.value(id)
@@ -234,7 +235,7 @@ defmodule DatadeftAuth.AWS.DynamoDB.Admin do
   defp by_prefix(pk, prefix) do
     %{
       "KeyConditionExpression" => "pk = :pk AND begins_with(sk, :prefix)",
-      "ExpressionAttributeValues" => %{":pk" => s(pk), ":prefix" => s(prefix)},
+      "ExpressionAttributeValues" => %{":pk" => string(pk), ":prefix" => string(prefix)},
       "ConsistentRead" => true,
       "ScanIndexForward" => false
     }
@@ -260,7 +261,7 @@ defmodule DatadeftAuth.AWS.DynamoDB.Admin do
          ^cursor <- Base.url_encode64(raw, padding: false),
          [pk, sk] <- :binary.split(raw, "\n", [:global]),
          true <- cursor_keys?(pk, sk, partition) do
-      {:ok, %{"pk" => s(pk), "sk" => s(sk)}}
+      {:ok, %{"pk" => string(pk), "sk" => string(sk)}}
     else
       _ -> {:error, :internal}
     end
@@ -481,7 +482,4 @@ defmodule DatadeftAuth.AWS.DynamoDB.Admin do
       _ -> {:error, :internal}
     end
   end
-
-  defp s(value), do: %{"S" => value}
-  defp n(value), do: %{"N" => Integer.to_string(value)}
 end

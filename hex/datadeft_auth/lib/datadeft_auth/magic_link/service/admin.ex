@@ -7,7 +7,7 @@ defmodule DatadeftAuth.MagicLink.Service.Admin do
 
   alias DatadeftAuth.MagicLink.Core.Email
   alias DatadeftAuth.MagicLink.Service.Admin.{Actor, SessionSummary, UserSummary}
-  alias DatadeftAuth.MagicLink.Service.UserId
+  alias DatadeftAuth.MagicLink.Service.{Dependency, UserId}
 
   @u64_max 18_446_744_073_709_551_615
   @clock_skew_secs 60
@@ -300,11 +300,9 @@ defmodule DatadeftAuth.MagicLink.Service.Admin do
     _ -> {:error, :unavailable}
   end
 
+  # Admin keeps its own rescue: a raising clock is :unavailable, not a crash.
   defp timestamp(clock) when is_function(clock, 0) do
-    case clock.() do
-      {:ok, time} when time in 0..@u64_max -> {:ok, time}
-      error -> dependency_error(error)
-    end
+    Dependency.now(clock, [:unavailable, :rate_limited])
   rescue
     _ -> {:error, :unavailable}
   catch
