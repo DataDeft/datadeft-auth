@@ -61,9 +61,10 @@ cookie at both backends. Rerun this task on the final candidate.
 
 ## Remaining acceptance
 
-1. **Live AWS sandbox:** maintainers validate regional HTTPS, IAM and temporary
-   credentials, DynamoDB operations, SES delivery, and Secrets Manager
-   current/previous-key resolution and rotation using synthetic data.
+1. **Live AWS sandbox:** follow the [maintainer runbook](../../spec/compatibility/LIVE-AWS.md).
+   The opt-in smoke exercises regional HTTPS with temporary credentials,
+   DynamoDB, SES and Secrets Manager stages using synthetic data. The gate
+   stays open until a maintainer runs it against AWS and confirms inbox delivery.
 2. **Independent security/API review and final validation:** review both
    implementations and the shared contract, resolve findings, and rerun the
    applicable checks at the candidate head. Then discuss marking #45 ready.

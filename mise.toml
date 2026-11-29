@@ -177,6 +177,11 @@ run = "bash hex/datadeft_auth/scripts/dynamodb_compatibility.sh"
 description = "Cross-server Chromium acceptance on DynamoDB Local (Docker required)"
 run = "bash hex/datadeft_auth/scripts/dynamodb_compatibility.sh browser"
 
+[tasks.aws-acceptance]
+description = "Maintainer-only AWS sandbox smoke (requires --preflight or --live)"
+dir = "hex/datadeft_auth"
+run = "mix run scripts/aws_acceptance.exs"
+
 [tasks.verify]
 description = "Full verification: Rust + browser + Elixir + formal models + release/workflow checks"
 depends = ["fmt-check", "clippy", "test", "test-default-features", "docs", "audit", "token-core-guard", "ts-verify", "elixir-verify", "bandit-verify", "compatibility-test", "spec", "spec-mutants", "release-check", "workflow-check"]

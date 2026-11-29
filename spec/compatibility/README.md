@@ -50,7 +50,8 @@ accepted current session identifier.
 - [x] Reverse browser handoff, mixed-server PoW challenge/validation and one shared budget, and rejection of the saved pre-logout cookie on both servers.
 - [x] Locale and country policy in service tests.
 - [x] HTTP parsing, cookie policy, CSRF and refusal behavior in adapter tests and the Bandit smoke.
-- [ ] Live AWS acceptance and independent security/API review.
+- [ ] Maintainer-run [live AWS acceptance](LIVE-AWS.md), including SES inbox receipt.
+- [ ] Independent security/API review and final candidate validation.
 
 ## Browser acceptance
 

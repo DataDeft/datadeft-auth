@@ -91,6 +91,7 @@ and [Elixir mixed suite](../../hex/datadeft_auth/test/compatibility/dynamodb_tes
 
 - Maintainer-owned live AWS validation with synthetic data, including regional
   endpoints, IAM/TLS/session credentials, SES delivery and Secrets Manager
-  rotation. DynamoDB Local is not a substitute.
+  rotation. See the [maintainer runbook](LIVE-AWS.md). DynamoDB Local is not a
+  substitute.
 - Independent security/API review and final verification of the candidate to
   be marked ready. See [release readiness](../../hex/datadeft_auth/RELEASE-READINESS.md).
