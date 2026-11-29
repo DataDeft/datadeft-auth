@@ -649,6 +649,10 @@ from CSRF.
 The default session model supports server-side invalidation.
 
 - On logout, revoke server-side session state before you clear the cookie.
+- Revocation is idempotent. When the repository reports the session as
+  already revoked or missing (`ConditionalWriteFailed`), `revoke_session`
+  succeeds, so a logout that loses a race to another logout or an admin
+  revoke still clears its cookie.
 - `validate_session_for_logout` ignores the presented cookie's idle deadline
   as well as the country lock. An idle-expired copy can still identify a live
   session whose other copies have been refreshed. Cookie integrity, key windows,

@@ -15,9 +15,7 @@
 
 use std::collections::BTreeSet;
 
-use datadeft_magic_link_service::{
-    MagicLinkServiceError, SessionId, SessionValidationError, UserId,
-};
+use datadeft_magic_link_service::{SessionId, SessionValidationError, UserId};
 use proptest::prelude::*;
 
 use super::model_support::*;
@@ -184,15 +182,15 @@ async fn apply(h: &mut Harness, base: &FakeDynamoDbAuthStore, m: &mut Model, op:
             let result = h.logout(&m.sessions[index].id.clone()).await;
             let readable = m.readable(m.sessions[index].generation);
             let record = &mut m.sessions[index];
-            if readable && !record.revoked {
-                assert_eq!(
-                    result,
-                    Ok(()),
-                    "logout finds the session through the fallback"
-                );
+            // Logout is idempotent: a session already revoked, or ended by
+            // dropping its storage key, also logs out.
+            assert_eq!(
+                result,
+                Ok(()),
+                "logout finds the session through the fallback"
+            );
+            if readable {
                 record.revoked = true;
-            } else {
-                assert_eq!(result, Err(MagicLinkServiceError::Unavailable));
             }
         }
         Op::RevokeAll { user } => {

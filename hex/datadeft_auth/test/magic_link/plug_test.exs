@@ -78,6 +78,9 @@ defmodule DatadeftAuth.MagicLink.PlugTest do
           %SessionRecord{session_id: ^id} = record when state.revoke == :ok ->
             {:ok, %{state | session: %{record | revoked_at_unix: now}}}
 
+          _ when state.revoke == :raced ->
+            {{:error, :conditional_write_failed}, state}
+
           _ ->
             {{:error, :unavailable}, state}
         end
@@ -357,6 +360,11 @@ defmodule DatadeftAuth.MagicLink.PlugTest do
     assert failed.status == 503 and failed.resp_body == @unavailable
     assert get_resp_header(failed, "set-cookie") == []
     assert Agent.get(store, & &1.session.revoked_at_unix) == nil
+    # Another logout or an admin revoke won the conditional write.
+    Agent.update(store, &%{&1 | revoke: :raced})
+    raced = Web.logout(logout, web)
+    assert raced.status == 303
+    assert ["dd_session=; Path=/;" <> _] = get_resp_header(raced, "set-cookie")
     Agent.update(store, &%{&1 | revoke: :ok})
     ended = Web.logout(logout, web)
     assert ended.status == 303

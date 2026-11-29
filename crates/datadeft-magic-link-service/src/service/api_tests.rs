@@ -42,9 +42,7 @@ fn service_call_futures_are_send() {
     );
 }
 
-#[tokio::test]
-async fn revoke_session_still_delegates_to_the_session_repository() {
-    let repository = FakeRepository::default();
+async fn revoke(repository: &FakeRepository) -> Result<(), MagicLinkServiceError> {
     let limiter = AllowLimiter::default();
     let clock = FixedClock::at(NOW);
     let key = lookup_key();
@@ -52,8 +50,8 @@ async fn revoke_session_still_delegates_to_the_session_repository() {
     let session_keyring = session_keyring();
     let mut rng = CountingRng::starting_at(0);
     let service = MagicLinkFlowService {
-        authentication: &repository,
-        sessions: &repository,
+        authentication: repository,
+        sessions: repository,
         limiter: &limiter,
         clock: &clock,
         rng: &mut rng,
@@ -63,14 +61,47 @@ async fn revoke_session_still_delegates_to_the_session_repository() {
         session_keyring: &session_keyring,
         config: &config(),
     };
-    let session_id =
-        SessionId::parse("sid-000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f")
-            .expect("session id");
-    service
-        .revoke_session(&session_id)
-        .await
-        .expect("revoke session");
-    assert_eq!(repository.revoked.borrow().as_slice(), &[session_id]);
+    service.revoke_session(&revoked_session_id()).await
+}
+
+fn revoked_session_id() -> SessionId {
+    SessionId::parse("sid-000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f")
+        .expect("session id")
+}
+
+#[tokio::test]
+async fn revoke_session_still_delegates_to_the_session_repository() {
+    let repository = FakeRepository::default();
+    revoke(&repository).await.expect("revoke session");
+    assert_eq!(
+        repository.revoked.borrow().as_slice(),
+        &[revoked_session_id()]
+    );
+}
+
+/// A logout that loses a race to another revoke still ends the session.
+#[tokio::test]
+async fn revoke_session_treats_an_already_ended_session_as_revoked() {
+    for (error, expected) in [
+        (DependencyError::ConditionalWriteFailed, Ok(())),
+        (
+            DependencyError::Unavailable,
+            Err(MagicLinkServiceError::Unavailable),
+        ),
+        (
+            DependencyError::RateLimited,
+            Err(MagicLinkServiceError::Unavailable),
+        ),
+        (
+            DependencyError::Internal,
+            Err(MagicLinkServiceError::Internal),
+        ),
+    ] {
+        let repository = FakeRepository::default();
+        repository.revoke_error.set(Some(error));
+        assert_eq!(revoke(&repository).await, expected, "{error:?}");
+        assert!(repository.revoked.borrow().is_empty());
+    }
 }
 
 #[test]

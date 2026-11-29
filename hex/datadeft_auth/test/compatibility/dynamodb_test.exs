@@ -556,6 +556,8 @@ defmodule DatadeftAuth.Compatibility.DynamoDBTest do
 
     assert {:ok, target} = Session.validate_for_logout(sessions, authenticated.session_cookie)
     assert :ok = Session.revoke(sessions, target.session_id)
+    # A concurrent logout that loses the conditional write still succeeds.
+    assert :ok = Session.revoke(sessions, target.session_id)
 
     assert {:error, :invalid_session} =
              Session.validate(sessions, authenticated.session_cookie, "HU")

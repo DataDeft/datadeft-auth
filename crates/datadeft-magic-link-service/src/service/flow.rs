@@ -276,15 +276,20 @@ where
     }
 
     /// Revoke a server-side session by id.
+    ///
+    /// Idempotent: a session the repository reports as already revoked or
+    /// gone ([`DependencyError::ConditionalWriteFailed`]) has ended, so this
+    /// returns `Ok`. A logout that loses a race to another logout or an admin
+    /// revoke can then still clear its cookie.
     pub async fn revoke_session(
         &self,
         session_id: &SessionId,
     ) -> Result<(), MagicLinkServiceError> {
         let now_unix = self.clock.now_unix()?;
-        self.sessions
-            .revoke_session(session_id, now_unix)
-            .await
-            .map_err(map_dependency_error)
+        match self.sessions.revoke_session(session_id, now_unix).await {
+            Ok(()) | Err(DependencyError::ConditionalWriteFailed) => Ok(()),
+            Err(error) => Err(map_dependency_error(error)),
+        }
     }
 }
 

@@ -123,6 +123,7 @@ pub(super) struct FakeRepository {
     pub(super) user_reads: Shared<usize>,
     pub(super) user_lookup_emails: Shared<Vec<NormalizedEmail>>,
     pub(super) revoked: Shared<Vec<SessionId>>,
+    pub(super) revoke_error: Shared<Option<DependencyError>>,
     pub(super) install_winner_on_user_conflict: Shared<bool>,
 }
 
@@ -295,6 +296,9 @@ impl SessionRepository for FakeRepository {
         session_id: &SessionId,
         _revoked_at_unix: u64,
     ) -> Result<(), DependencyError> {
+        if let Some(error) = self.revoke_error.take() {
+            return Err(error);
+        }
         self.revoked.borrow_mut().push(session_id.clone());
         Ok(())
     }

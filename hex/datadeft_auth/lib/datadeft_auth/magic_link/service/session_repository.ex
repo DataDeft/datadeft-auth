@@ -8,5 +8,6 @@ defmodule DatadeftAuth.MagicLink.Service.SessionRepository do
               {:ok, SessionRecord.t() | nil} | {:error, error()}
   @callback is_session_owner_active(term(), UserId.t(), non_neg_integer()) ::
               {:ok, boolean()} | {:error, error()}
+  @doc "Return `{:error, :conditional_write_failed}` when the session is missing or already revoked."
   @callback revoke_session(term(), SessionId.t(), non_neg_integer()) :: :ok | {:error, error()}
 end

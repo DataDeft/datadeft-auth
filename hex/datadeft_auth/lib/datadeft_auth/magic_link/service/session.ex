@@ -98,12 +98,18 @@ defmodule DatadeftAuth.MagicLink.Service.Session do
   @spec record(Validated.t()) :: SessionRecord.t()
   def record(%Validated{record: record}), do: record
 
-  @doc "Revoke server state. Call with the ID from logout validation, before clearing cookies."
+  @doc """
+  Revoke server state. Call with the ID from logout validation, before clearing
+  cookies. A session the repository reports as already revoked or gone
+  (`:conditional_write_failed`) has ended, so a logout that lost a race to
+  another revoke still returns `:ok`.
+  """
   @spec revoke(t(), SessionId.t()) :: :ok | failure()
   def revoke(%__MODULE__{repository: {module, repo}} = service, %SessionId{} = id) do
     with {:ok, now} <- now(service) do
       case module.revoke_session(repo, id, now) do
         :ok -> :ok
+        {:error, :conditional_write_failed} -> :ok
         {:error, reason} -> Dependency.error(reason, @retryable)
         _ -> {:error, :internal}
       end

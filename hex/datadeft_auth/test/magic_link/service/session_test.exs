@@ -90,6 +90,27 @@ defmodule DatadeftAuth.MagicLink.Service.SessionTest do
              {:error, :internal}
   end
 
+  defmodule Revocation do
+    def find_session(_, _, _), do: {:ok, nil}
+    def is_session_owner_active(_, _, _), do: {:ok, false}
+    def revoke_session(result, _, _), do: result
+  end
+
+  test "revoke treats a session that is already revoked or gone as revoked" do
+    {:ok, id} = SessionId.parse(@sid)
+
+    for {result, expected} <- [
+          {{:error, :conditional_write_failed}, :ok},
+          {{:error, :unavailable}, {:error, :unavailable}},
+          {{:error, :rate_limited}, {:error, :unavailable}},
+          {{:error, :internal}, {:error, :internal}},
+          {:unexpected, {:error, :internal}}
+        ] do
+      {:ok, service} = Session.new(ring(), {Revocation, result}, fn -> {:ok, @now} end, @ages)
+      assert Session.revoke(service, id) == expected
+    end
+  end
+
   test "logout bypasses idle and country only and cannot feed refresh" do
     row = record()
     service = service({:ok, row}, {:ok, true}, CountryPolicy.eu27())
