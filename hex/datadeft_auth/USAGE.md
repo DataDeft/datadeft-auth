@@ -211,8 +211,12 @@ the header and direct origin access is blocked. A flow built with
 Alternatively, use `landing/3` and a server-rendered, escaped confirmation form
 instead of `open/2` and `flow_state/2`. Mount flow-state and confirmation under
 `/auth` so the short-lived `dd_auth_confirm` cookie is in scope. The handlers
-read their own bounded bodies; don't run generic body parsers first. Log only
-`conn.private[:datadeft_auth_reason]` for these handlers, never the raw request,
+read their own bounded bodies; don't run generic body parsers first. A
+body-reading handler that sees already-populated Plug body parameters returns
+the generic `503` and reports `magic_link_body_already_parsed` or
+`pow_body_already_parsed` internally. Confirmation leaves the flow cookie
+intact on this mount error. Log only `conn.private[:datadeft_auth_reason]`
+for these handlers, never the raw request,
 full connection, URL query, body, or cookie and response headers. Apply this
 logging exclusion at the app, proxy, and edge before deployment.
 

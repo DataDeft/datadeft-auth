@@ -300,14 +300,9 @@ defmodule DatadeftAuth.MagicLink.Service.Admin do
     _ -> {:error, :unavailable}
   end
 
-  # Admin keeps its own rescue: a raising clock is :unavailable, not a crash.
-  defp timestamp(clock) when is_function(clock, 0) do
-    Dependency.now(clock, [:unavailable, :rate_limited])
-  rescue
-    _ -> {:error, :unavailable}
-  catch
-    _, _ -> {:error, :unavailable}
-  end
+  # Admin reports a raising clock as unavailable.
+  defp timestamp(clock) when is_function(clock, 0),
+    do: Dependency.now(clock, [:unavailable, :rate_limited], :unavailable)
 
   defp timestamp(_), do: {:error, :invalid_input}
 

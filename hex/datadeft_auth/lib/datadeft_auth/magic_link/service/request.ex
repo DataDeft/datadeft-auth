@@ -129,10 +129,10 @@ defmodule DatadeftAuth.MagicLink.Service.Request do
     end
   end
 
-  defp persist_then_deliver(%{repository: {repo, state}, outbox: {outbox, target}}, record, mail) do
-    case repo.put_magic_link_if_absent(state, record) do
+  defp persist_then_deliver(%{repository: repo, outbox: outbox}, record, mail) do
+    case Dependency.call(repo, :put_magic_link_if_absent, [record]) do
       :ok ->
-        case outbox.enqueue_magic_link(target, mail) do
+        case Dependency.call(outbox, :enqueue_magic_link, [mail]) do
           :ok ->
             {:ok, :sent}
 
@@ -152,25 +152,17 @@ defmodule DatadeftAuth.MagicLink.Service.Request do
     end
   end
 
-  defp charge_all(%{io: %{limiter: {limiter, state}}, buckets: buckets}, lookup, now) do
+  defp charge_all(%{io: %{limiter: limiter}, buckets: buckets}, lookup, now) do
     buckets
     |> Task.async_stream(
       fn {path, bucket, limit, window} ->
-        {bucket,
-         limiter_check(limiter, state, "magic-link:" <> path <> ":" <> lookup, limit, window, now)}
+        key = "magic-link:" <> path <> ":" <> lookup
+        {bucket, Dependency.call(limiter, :check_rate_limit, [key, limit, window, now])}
       end,
       max_concurrency: length(buckets),
       timeout: :infinity
     )
     |> Enum.reduce(:allowed, &account/2)
-  end
-
-  defp limiter_check(limiter, state, key, limit, window, now) do
-    limiter.check_rate_limit(state, key, limit, window, now)
-  rescue
-    _ -> {:error, :internal}
-  catch
-    _, _ -> {:error, :internal}
   end
 
   defp account(_, {:error, _} = error), do: error

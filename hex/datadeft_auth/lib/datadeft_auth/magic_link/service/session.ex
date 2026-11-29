@@ -105,9 +105,9 @@ defmodule DatadeftAuth.MagicLink.Service.Session do
   another revoke still returns `:ok`.
   """
   @spec revoke(t(), SessionId.t()) :: :ok | failure()
-  def revoke(%__MODULE__{repository: {module, repo}} = service, %SessionId{} = id) do
+  def revoke(%__MODULE__{repository: repo} = service, %SessionId{} = id) do
     with {:ok, now} <- now(service) do
-      case module.revoke_session(repo, id, now) do
+      case Dependency.call(repo, :revoke_session, [id, now]) do
         :ok -> :ok
         {:error, :conditional_write_failed} -> :ok
         {:error, reason} -> Dependency.error(reason, @retryable)
@@ -155,15 +155,17 @@ defmodule DatadeftAuth.MagicLink.Service.Session do
 
   def refresh(_, _), do: {:error, :invalid_session}
 
-  defp check(%{repository: {module, repo}, ages: {idle, absolute}} = service, value, use) do
+  defp check(%{repository: repo, ages: {idle, absolute}} = service, value, use) do
     ages = if use == :logout, do: {absolute, absolute}, else: {idle, absolute}
 
     with {:ok, now} <- now(service),
          {:ok, cookie} <- SessionCookie.open(service.keyring, value, now, ages),
          true <- country_matches?(service.country_policy, cookie.country, use),
-         {:ok, %SessionRecord{} = row} <- module.find_session(repo, cookie.session_id, now),
+         {:ok, %SessionRecord{} = row} <-
+           Dependency.call(repo, :find_session, [cookie.session_id, now]),
          true <- live?(row, cookie.session_id, now, absolute),
-         {:ok, true} <- module.is_session_owner_active(repo, row.user_id, row.created_at_unix) do
+         {:ok, true} <-
+           Dependency.call(repo, :is_session_owner_active, [row.user_id, row.created_at_unix]) do
       {:ok, %Validated{record: row, cookie: cookie, validated_at: now}}
     else
       {:error, :invalid_token} -> {:error, :invalid_session}

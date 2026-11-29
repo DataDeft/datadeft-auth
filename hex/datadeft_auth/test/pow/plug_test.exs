@@ -114,9 +114,26 @@ defmodule DatadeftAuth.PoW.PlugTest do
     Agent.update(store, &%{&1 | decision: :unavailable})
     assert {:error, failed} = Plug.admit(gated, config)
     assert {failed.status, failed.resp_body} == {503, @unavailable}
+    assert get_resp_header(failed, "content-type") == ["application/json"]
     assert get_resp_header(failed, "cache-control") == ["no-store"]
     assert get_resp_header(failed, "www-authenticate") == []
     assert failed.private.datadeft_auth_reason == "pow_budget_unavailable"
+  end
+
+  test "both body-reading routes refuse already-parsed bodies as a mount error", %{config: config} do
+    parsers = Elixir.Plug.Parsers.init(parsers: [:json], json_decoder: Jason)
+
+    for {route, handler} <- [{"create", &Plug.create/2}, {"validate", &Plug.validate/2}] do
+      parsed = Elixir.Plug.Parsers.call(post("/auth/pow/" <> route, "{}"), parsers)
+      response = handler.(parsed, config)
+
+      assert {response.status, response.resp_body} == {503, @unavailable}
+      assert response.halted
+      assert response.private[:datadeft_auth_reason] == "pow_body_already_parsed"
+      assert get_resp_header(response, "content-type") == ["application/json"]
+      assert get_resp_header(response, "cache-control") == ["no-store"]
+      assert get_resp_header(response, "set-cookie") == []
+    end
   end
 
   test "rejects cross-origin, extra or repeated fields, media type, and overlong requests", %{

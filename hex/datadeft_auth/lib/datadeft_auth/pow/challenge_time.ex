@@ -65,6 +65,8 @@ defmodule DatadeftAuth.PoW.ChallengeTime do
            DateTime.from_unix(unix),
          true <- Date.days_in_month(DateTime.to_date(utc)) == day do
       {:ok, 999}
+    else
+      _ -> :error
     end
   end
 

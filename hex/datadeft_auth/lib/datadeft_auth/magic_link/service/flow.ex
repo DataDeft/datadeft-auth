@@ -269,8 +269,8 @@ defmodule DatadeftAuth.MagicLink.Service.Flow do
     end
   end
 
-  defp commit(%{io: %{repository: {repo, state}}} = service, command, remaining_attempts) do
-    case repo.commit_magic_link_authentication(state, command) do
+  defp commit(%{io: %{repository: repo}} = service, command, remaining_attempts) do
+    case Dependency.call(repo, :commit_magic_link_authentication, [command]) do
       {:error, :unavailable} when remaining_attempts > 1 ->
         commit(service, command, remaining_attempts - 1)
 
@@ -279,12 +279,15 @@ defmodule DatadeftAuth.MagicLink.Service.Flow do
     end
   end
 
-  defp load_authentication(%{io: %{repository: {repo, context}}} = service, state, now) do
+  defp load_authentication(%{io: %{repository: repo}} = service, state, now) do
     with {:ok, row} <- read_challenge(service, state.selector),
          {:ok, row} <- verify_candidate(row, state.verifier),
          :ok <- match_account(service, row, state.account),
          :ok <- challenge_live(service, row, now),
-         {:ok, user} <- Dependency.result(repo.find_user_for_authentication(context, row.email)),
+         {:ok, user} <-
+           repo
+           |> Dependency.call(:find_user_for_authentication, [row.email])
+           |> Dependency.result(),
          {:ok, user} <- plan_user(user, row.email) do
       {:ok,
        %AuthenticationExpectation{
@@ -336,8 +339,11 @@ defmodule DatadeftAuth.MagicLink.Service.Flow do
     end
   end
 
-  defp read_challenge(%{io: %{repository: {repo, state}}}, selector),
-    do: Dependency.result(repo.find_magic_link_for_authentication(state, selector))
+  defp read_challenge(%{io: %{repository: repo}}, selector),
+    do:
+      repo
+      |> Dependency.call(:find_magic_link_for_authentication, [selector])
+      |> Dependency.result()
 
   defp verify_candidate(nil, verifier) do
     _ = Lookup.matches?(verifier, verifier)
@@ -404,7 +410,7 @@ defmodule DatadeftAuth.MagicLink.Service.Flow do
     end
   end
 
-  defp throttle(%{io: %{limiter: {limiter, context}}, policy: policy}, stage, selector, now) do
+  defp throttle(%{io: %{limiter: limiter}, policy: policy}, stage, selector, now) do
     {limit, seconds} =
       case stage do
         :landing -> policy.landing_limit
@@ -413,7 +419,9 @@ defmodule DatadeftAuth.MagicLink.Service.Flow do
 
     key = "magic-link:" <> Atom.to_string(stage) <> ":selector:" <> Lookup.storage_value(selector)
 
-    case Dependency.result(limiter.check_rate_limit(context, key, limit, seconds, now)) do
+    case limiter
+         |> Dependency.call(:check_rate_limit, [key, limit, seconds, now])
+         |> Dependency.result() do
       {:ok, :allowed} -> :ok
       {:ok, :denied} -> {:error, :magic_link_unavailable}
       {:error, _} = error -> error

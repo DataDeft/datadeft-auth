@@ -14,12 +14,25 @@ defmodule DatadeftAuth.MagicLink.Service.Dependency do
 
   def implements?(_, _), do: false
 
-  def now(clock, retryable \\ @retryable) do
-    case clock.() do
+  def now(clock, retryable \\ @retryable, exception_reason \\ :internal) do
+    case invoke(clock, exception_reason) do
       {:ok, now} when is_integer(now) and now in 0..@u64_max -> {:ok, now}
       {:error, reason} -> error(reason, retryable)
       _ -> {:error, :internal}
     end
+  end
+
+  # A raised callback carries no typed retry signal; e.g. a write may have
+  # committed before it raised. Never attach exception data to the refusal.
+  def call({module, state}, callback, args),
+    do: invoke(fn -> apply(module, callback, [state | args]) end, :internal)
+
+  defp invoke(callback, exception_reason) do
+    callback.()
+  rescue
+    _ -> {:error, exception_reason}
+  catch
+    _, _ -> {:error, exception_reason}
   end
 
   def result({:ok, _} = success), do: success

@@ -16,19 +16,27 @@ defmodule DatadeftAuth.MagicLink.PlugTest do
     alias DatadeftAuth.MagicLink.Core.Lookup
     alias DatadeftAuth.MagicLink.Service.SessionRecord
 
-    def check_rate_limit(pid, _, _, _, _), do: Agent.get(pid, & &1.limit)
+    def check_rate_limit(pid, _, _, _, _) do
+      fault!(pid, :limit)
+      Agent.get(pid, & &1.limit)
+    end
 
     def enqueue_magic_link(pid, mail) do
+      fault!(pid, :delivery)
       owner = Agent.get(pid, & &1.owner)
       send(owner, {:mail, mail})
       :ok
     end
 
     def put_magic_link_if_absent(pid, row) do
+      fault!(pid, :persist)
+
       Agent.update(pid, &%{&1 | row: row})
     end
 
     def find_magic_link_for_authentication(pid, selector) do
+      fault!(pid, :challenge)
+
       Agent.get(pid, fn state ->
         if state.row && Lookup.matches?(state.row.selector_lookup_hmac, selector),
           do: {:ok, state.row},
@@ -36,9 +44,14 @@ defmodule DatadeftAuth.MagicLink.PlugTest do
       end)
     end
 
-    def find_user_for_authentication(_, _), do: {:ok, nil}
+    def find_user_for_authentication(pid, _) do
+      fault!(pid, :user)
+      {:ok, nil}
+    end
 
     def commit_magic_link_authentication(pid, command) do
+      fault!(pid, :commit)
+
       Agent.get_and_update(pid, fn state ->
         case state.row.consumed_at_unix do
           nil ->
@@ -62,6 +75,8 @@ defmodule DatadeftAuth.MagicLink.PlugTest do
     end
 
     def find_session(pid, id, _) do
+      fault!(pid, :session)
+
       Agent.get(pid, fn state ->
         case state.session do
           %SessionRecord{session_id: ^id, revoked_at_unix: nil} = record -> {:ok, record}
@@ -70,9 +85,14 @@ defmodule DatadeftAuth.MagicLink.PlugTest do
       end)
     end
 
-    def is_session_owner_active(_, _, _), do: {:ok, true}
+    def is_session_owner_active(pid, _, _) do
+      fault!(pid, :owner)
+      {:ok, true}
+    end
 
     def revoke_session(pid, id, now) do
+      fault!(pid, :revoke)
+
       Agent.get_and_update(pid, fn state ->
         case state.session do
           %SessionRecord{session_id: ^id} = record when state.revoke == :ok ->
@@ -85,6 +105,17 @@ defmodule DatadeftAuth.MagicLink.PlugTest do
             {{:error, :unavailable}, state}
         end
       end)
+    end
+
+    defp fault!(pid, callback) do
+      case Agent.get(pid, &{&1[:raise_on], &1.owner}) do
+        {^callback, owner} ->
+          send(owner, {:callback_raised, callback})
+          raise "synthetic dependency fault"
+
+        _ ->
+          :ok
+      end
     end
   end
 
@@ -379,6 +410,120 @@ defmodule DatadeftAuth.MagicLink.PlugTest do
     assert replay.status == 401
   end
 
+  test "already-parsed request and confirmation fail closed without discarding the flow", %{
+    web: web,
+    store: store
+  } do
+    parsers = Plug.Parsers.init(parsers: [:json], json_decoder: Jason)
+
+    request = json(:post, "/auth/magic-link/request", @request_body)
+    result = request |> Plug.Parsers.call(parsers) |> Web.request(web)
+    assert_parsed_body_refusal(result)
+    assert Agent.get(store, & &1.row) == nil
+
+    {_, _, flow_cookie} = open_flow(web)
+    confirm = confirmation(web, flow_cookie)
+    result = confirm |> Plug.Parsers.call(parsers) |> Web.confirm(web)
+    assert_parsed_body_refusal(result)
+    assert get_resp_header(result, "set-cookie") == []
+    assert Agent.get(store, & &1.row.consumed_at_unix) == nil
+    assert Web.confirm(confirm, web).status == 303
+  end
+
+  test "raising request, flow and session dependencies produce fixed refusals without write retries",
+       %{web: web, store: store} do
+    for fault <- [:persist, :delivery] do
+      Agent.update(store, &Map.put(&1, :raise_on, fault))
+      assert_unavailable(send_request(web))
+      assert_receive {:callback_raised, ^fault}
+      refute_received {:callback_raised, ^fault}
+      refute_received {:mail, _}
+    end
+
+    Agent.update(store, &Map.delete(&1, :raise_on))
+    {_, token, flow_cookie} = open_flow(web)
+    confirm = confirmation(web, flow_cookie)
+    open = conn(:get, "/auth/magic-link/open?token=" <> token)
+
+    for fault <- [:limit, :challenge] do
+      Agent.update(store, &Map.put(&1, :raise_on, fault))
+      assert_unavailable(Web.open(open, web))
+      assert_unavailable(get_state(web, flow_cookie))
+      assert_receive {:callback_raised, ^fault}
+      assert_receive {:callback_raised, ^fault}
+    end
+
+    for fault <- [:user, :commit] do
+      Agent.update(store, &Map.put(&1, :raise_on, fault))
+      refused = Web.confirm(confirm, web)
+      assert_unavailable(refused)
+
+      refute Enum.any?(
+               get_resp_header(refused, "set-cookie"),
+               &String.starts_with?(&1, "dd_session=")
+             )
+
+      assert_receive {:callback_raised, ^fault}
+      refute_received {:callback_raised, ^fault}
+      assert Agent.get(store, & &1.row.consumed_at_unix) == nil
+    end
+
+    Agent.update(store, &Map.delete(&1, :raise_on))
+    session_cookie = authenticate_flow(confirm, web)
+    me = conn(:get, "/me") |> put_req_header("cookie", session_cookie)
+
+    for fault <- [:session, :owner] do
+      Agent.update(store, &Map.put(&1, :raise_on, fault))
+      assert {:error, response} = Web.authenticate(me, web)
+      assert_unavailable(response)
+      assert get_resp_header(response, "set-cookie") == []
+    end
+
+    Agent.update(store, &Map.put(&1, :raise_on, :revoke))
+
+    logout =
+      conn(:post, "/auth/logout")
+      |> put_req_header("origin", @origin)
+      |> put_req_header("cookie", session_cookie)
+      |> Web.logout(web)
+
+    assert_unavailable(logout)
+    assert get_resp_header(logout, "set-cookie") == []
+    assert_receive {:callback_raised, :revoke}
+    refute_received {:callback_raised, :revoke}
+    assert Agent.get(store, & &1.session.revoked_at_unix) == nil
+  end
+
+  test "raising clocks are contained and a failed refresh does not end the session", %{web: web} do
+    failure = fn -> raise "synthetic clock fault" end
+    assert_unavailable(send_request(put_in(web.request.io.clock, failure)))
+
+    {_, token, flow_cookie} = open_flow(web)
+    landing = conn(:get, "/auth/magic-link/open?token=" <> token)
+    assert_unavailable(Web.open(landing, put_in(web.flow.io.clock, failure)))
+
+    session = web |> confirmation(flow_cookie) |> authenticate_flow(web)
+    me = conn(:get, "/me") |> put_req_header("cookie", session)
+    assert {:error, refused} = Web.authenticate(me, put_in(web.session.clock, failure))
+    assert_unavailable(refused)
+    assert get_resp_header(refused, "set-cookie") == []
+
+    {:ok, ticks} = Agent.start_link(fn -> 0 end)
+
+    clock = fn ->
+      case Agent.get_and_update(ticks, &{&1, &1 + 1}) do
+        0 -> {:ok, 1_000}
+        _ -> failure.()
+      end
+    end
+
+    assert {:ok, authenticated, %SessionRecord{}} =
+             Web.authenticate(me, put_in(web.session.clock, clock))
+
+    assert authenticated.private[:datadeft_auth_reason] == "session_refresh_internal"
+    assert get_resp_header(authenticated, "set-cookie") == []
+  end
+
   test "insecure cookies require explicit loopback configuration", %{
     services: [request, flow, sessions]
   } do
@@ -440,6 +585,39 @@ defmodule DatadeftAuth.MagicLink.PlugTest do
              Web.new(@origin, request, enforcing, sessions,
                country_header: "cloudfront-viewer-country"
              )
+  end
+
+  defp assert_unavailable(response) do
+    assert {response.status, response.resp_body} == {503, @unavailable}
+    assert response.halted
+    assert get_resp_header(response, "cache-control") == ["no-store"]
+    assert get_resp_header(response, "content-type") == ["application/json"]
+  end
+
+  defp assert_parsed_body_refusal(response) do
+    assert_unavailable(response)
+    assert response.private[:datadeft_auth_reason] == "magic_link_body_already_parsed"
+  end
+
+  defp confirmation(web, cookie) do
+    %{"confirmation" => nonce} = Jason.decode!(get_state(web, cookie).resp_body)
+
+    json(:post, "/auth/magic-link/consume", Jason.encode!(%{confirmation: nonce}))
+    |> put_req_header("cookie", cookie)
+    |> put_req_header("origin", @origin)
+  end
+
+  defp authenticate_flow(conn, web) do
+    response = Web.confirm(conn, web)
+    assert response.status == 303
+
+    header =
+      response
+      |> get_resp_header("set-cookie")
+      |> Enum.find(&String.starts_with?(&1, "dd_session="))
+
+    [cookie | _] = String.split(header, ";", parts: 2)
+    cookie
   end
 
   defp json(method, path, body),

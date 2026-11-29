@@ -158,6 +158,9 @@ if Code.ensure_loaded?(Plug.Conn) do
               :error -> reject(conn, :bad_request)
             end
 
+          {:error, :body_already_parsed, conn} ->
+            reject(conn, :body_already_parsed)
+
           {:error, _, conn} ->
             reject(conn, :bad_request)
         end
@@ -167,7 +170,12 @@ if Code.ensure_loaded?(Plug.Conn) do
     end
 
     defp reject(conn, reason) do
-      conn = put_private(conn, :datadeft_auth_reason, Flow.reason(reason))
+      label =
+        if reason == :body_already_parsed,
+          do: "pow_body_already_parsed",
+          else: Flow.reason(reason)
+
+      conn = put_private(conn, :datadeft_auth_reason, label)
 
       case reason do
         x when x in [:proof_required, :budget_exhausted, :solution_rejected] ->
@@ -186,7 +194,7 @@ if Code.ensure_loaded?(Plug.Conn) do
     defp reply(conn, 204, ""), do: conn |> no_store() |> send_resp(204, "") |> halt()
 
     defp reply(conn, status, json) do
-      conn |> no_store() |> put_resp_content_type(@json) |> send_resp(status, json) |> halt()
+      conn |> no_store() |> put_resp_content_type(@json, nil) |> send_resp(status, json) |> halt()
     end
 
     defp no_store(conn), do: put_resp_header(conn, "cache-control", "no-store")

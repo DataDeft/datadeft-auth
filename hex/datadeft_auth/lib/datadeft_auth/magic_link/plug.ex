@@ -267,6 +267,7 @@ if Code.ensure_loaded?(Plug.Conn) do
     defp confirm_body(conn, config, cookie) do
       case Input.confirmation_body(conn) do
         {:ok, nonce, conn} -> commit(conn, config, cookie, nonce)
+        {:error, :body_already_parsed, conn} -> refusal(conn, :body_already_parsed)
         {:error, cause, conn} -> confirmation_error(conn, config, cause)
       end
     end
@@ -379,6 +380,7 @@ if Code.ensure_loaded?(Plug.Conn) do
     defp http_reason(:bad_request), do: "magic_link_bad_request"
     defp http_reason(:unsupported_media_type), do: "magic_link_unsupported_media_type"
     defp http_reason(:payload_too_large), do: "magic_link_payload_too_large"
+    defp http_reason(:body_already_parsed), do: "magic_link_body_already_parsed"
     defp http_reason(:magic_link_unavailable), do: "magic_link_unusable"
     defp http_reason(:unavailable), do: "magic_link_dependency_unavailable"
     defp http_reason(:outbox_unavailable), do: "magic_link_outbox_unavailable"

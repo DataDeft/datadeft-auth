@@ -85,15 +85,16 @@ defmodule DatadeftAuth.PoW.ChallengeTest do
     {:ok, solution} = solution(secret)
     offset = sign_time(solution, "2026-07-09 11:30:00.0009-00:30")
     leap = sign_time(solution, "2026-06-30T23:59:60z")
-    invalid_leap = sign_time(solution, "2026-06-29T23:59:60Z")
     {:ok, month_end, _} = DateTime.from_iso8601("2026-07-01T00:00:00Z")
     month_end = DateTime.to_unix(month_end, :millisecond)
 
     assert {:ok, %{mint_to_verify_ms: 1}} = Challenge.verify(secret, offset, @now + 1, 120, 2)
     assert {:ok, %{mint_to_verify_ms: 1}} = Challenge.verify(secret, leap, month_end, 120, 2)
 
-    assert {:error, :invalid_timestamp} =
-             Challenge.verify(secret, invalid_leap, month_end, 120, 2)
+    for tim <- ["2026-06-29T23:59:60Z", "2026-06-30T12:00:60Z", "2026-06-30T23:59:60+01:00"] do
+      assert {:error, :invalid_timestamp} =
+               Challenge.verify(secret, sign_time(solution, tim), month_end, 120, 2)
+    end
   end
 
   test "BLAKE3 accepts only bounded binary inputs and matches the Rust digest" do
