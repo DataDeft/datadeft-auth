@@ -21,12 +21,8 @@ if Code.ensure_loaded?(Plug.Conn) do
       if length(fields) <= @max_cookie_fields and
            Enum.reduce(fields, 0, &(byte_size(&1) + &2)) <= @max_cookie_bytes do
         fields
-        |> Enum.reduce_while(nil, fn field, selected ->
-          case select_pairs(:binary.split(field, ";", [:global]), name, selected) do
-            :invalid -> {:halt, :invalid}
-            next -> {:cont, next}
-          end
-        end)
+        |> Enum.flat_map(&:binary.split(&1, ";", [:global]))
+        |> select_pairs(name, nil)
         |> case do
           value when is_binary(value) -> {:ok, value}
           _ -> {:error, :invalid_cookie}
@@ -45,7 +41,7 @@ if Code.ensure_loaded?(Plug.Conn) do
 
     defp select_pairs([pair | rest], name, selected) do
       # Rust trims SP and HTAB on the whole pair but not on either side of '='.
-      pair = Regex.replace(~r/\A[ \t]+|[ \t]+\z/, pair, "")
+      pair = trim_ows(pair)
 
       case :binary.split(pair, "=") do
         [^name, value] ->
@@ -57,6 +53,14 @@ if Code.ensure_loaded?(Plug.Conn) do
           select_pairs(rest, name, selected)
       end
     end
+
+    defp trim_ows(<<c, rest::binary>>) when c in [?\s, ?\t], do: trim_ows(rest)
+    defp trim_ows(pair), do: trim_trailing_ows(pair, byte_size(pair))
+
+    defp trim_trailing_ows(pair, n) when n > 0 and binary_part(pair, n - 1, 1) in [" ", "\t"],
+      do: trim_trailing_ows(pair, n - 1)
+
+    defp trim_trailing_ows(pair, n), do: binary_part(pair, 0, n)
 
     def bounded_body(conn, allowed, cap) do
       with {:ok, mime} <- content_type(conn, allowed),

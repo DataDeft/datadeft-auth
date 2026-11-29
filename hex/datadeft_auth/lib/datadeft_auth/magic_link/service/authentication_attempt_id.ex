@@ -6,7 +6,7 @@ defmodule DatadeftAuth.MagicLink.Service.AuthenticationAttemptId do
 
   @spec parse(term()) :: {:ok, t()} | {:error, :invalid_attempt_id}
   def parse("aid-" <> hex = value) when byte_size(hex) == 32 do
-    if Regex.match?(~r/\A[0-9a-f]+\z/, hex),
+    if match?({:ok, _}, Base.decode16(hex, case: :lower)),
       do: {:ok, %__MODULE__{value: value}},
       else: {:error, :invalid_attempt_id}
   end

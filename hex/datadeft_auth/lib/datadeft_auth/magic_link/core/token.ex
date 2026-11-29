@@ -42,7 +42,7 @@ defmodule DatadeftAuth.MagicLink.Core.Token do
   @doc false
   def verifier(%__MODULE__{verifier: verifier}), do: verifier
 
-  defp lower_hex?(value), do: Regex.match?(~r/\A[0-9a-f]+\z/, value)
+  defp lower_hex?(value), do: match?({:ok, _}, Base.decode16(value, case: :lower))
 end
 
 defimpl Inspect, for: DatadeftAuth.MagicLink.Core.Token do

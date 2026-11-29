@@ -12,7 +12,7 @@ defmodule DatadeftAuth.MagicLink.Service.Request do
   bound their own IO; every bucket must be charged even on denial.
   """
   alias DatadeftAuth.MagicLink.Core.{Email, Lookup, LookupKey, Token}
-  alias DatadeftAuth.MagicLink.Service.{Challenge, LocaleAllowlist, Mail, Session}
+  alias DatadeftAuth.MagicLink.Service.{Challenge, Dependency, LocaleAllowlist, Mail, Session}
 
   @u64_max 18_446_744_073_709_551_615
   @u32_max 4_294_967_295
@@ -55,9 +55,9 @@ defmodule DatadeftAuth.MagicLink.Service.Request do
              is_binary(privacy) and is_function(clock, 0) and is_list(opts) do
     with true <- String.valid?(terms) and String.valid?(privacy),
          true <-
-           dependency?(repo, :put_magic_link_if_absent, 2) and
-             dependency?(limiter, :check_rate_limit, 5) and
-             dependency?(outbox, :enqueue_magic_link, 2),
+           Dependency.implements?(repo, put_magic_link_if_absent: 2) and
+             Dependency.implements?(limiter, check_rate_limit: 5) and
+             Dependency.implements?(outbox, enqueue_magic_link: 2),
          {:ok, opts} <- Keyword.validate(opts, ttl: 600, locales: nil, rate_limits: %{}),
          ttl when is_integer(ttl) and ttl in 1..@u64_max <- opts[:ttl],
          locales when is_nil(locales) or is_struct(locales, LocaleAllowlist) <- opts[:locales],
@@ -93,12 +93,12 @@ defmodule DatadeftAuth.MagicLink.Service.Request do
   def request(%__MODULE__{}, _, _, _, _), do: {:error, :bad_request}
 
   defp issue(service, email, hint) do
-    with {:ok, now} <- call_clock(service.io.clock),
+    with {:ok, now} <- Dependency.now(service.io.clock),
          expires = now + service.ttl,
          true <- expires <= @u64_max,
          {:ok, lookup} <- Lookup.email(service.lookup_key, email),
          :allowed <- charge_all(service, Lookup.storage_value(lookup), now),
-         {:ok, token} <- Token.generate(&entropy/1),
+         {:ok, token} <- Token.generate(&Dependency.entropy/1),
          {:ok, selector} <- Lookup.selector(service.lookup_key, token),
          {:ok, verifier} <- Lookup.verifier(service.lookup_key, token) do
       {terms, privacy} = service.versions
@@ -124,7 +124,7 @@ defmodule DatadeftAuth.MagicLink.Service.Request do
     else
       {:throttled, _} = throttled -> {:ok, throttled}
       {:error, :entropy_unavailable} -> {:error, :unavailable}
-      {:error, reason} -> dependency_error(reason)
+      {:error, reason} -> Dependency.error(reason)
       _ -> {:error, :internal}
     end
   end
@@ -145,7 +145,7 @@ defmodule DatadeftAuth.MagicLink.Service.Request do
         end
 
       {:error, reason} ->
-        dependency_error(reason)
+        Dependency.error(reason)
 
       _ ->
         {:error, :internal}
@@ -174,18 +174,10 @@ defmodule DatadeftAuth.MagicLink.Service.Request do
   end
 
   defp account(_, {:error, _} = error), do: error
-  defp account({:ok, {_, {:error, reason}}}, _), do: dependency_error(reason)
+  defp account({:ok, {_, {:error, reason}}}, _), do: Dependency.error(reason)
   defp account({:ok, {bucket, {:ok, :denied}}}, :allowed), do: {:throttled, bucket}
   defp account({:ok, {_, {:ok, decision}}}, prior) when decision in [:allowed, :denied], do: prior
   defp account(_, _), do: {:error, :internal}
-
-  defp call_clock(clock) do
-    case clock.() do
-      {:ok, now} when is_integer(now) and now in 0..@u64_max -> {:ok, now}
-      {:error, reason} -> dependency_error(reason)
-      _ -> {:error, :internal}
-    end
-  end
 
   defp configure_buckets(overrides) when is_map(overrides) do
     bucket_names = Enum.map(@buckets, &elem(&1, 1))
@@ -211,25 +203,8 @@ defmodule DatadeftAuth.MagicLink.Service.Request do
 
   defp configure_buckets(_), do: {:error, :invalid_config}
 
-  defp dependency?({module, _}, callback, arity) when is_atom(module),
-    do: Code.ensure_loaded?(module) and function_exported?(module, callback, arity)
-
-  defp dependency?(_, _, _), do: false
-
-  defp dependency_error(reason)
-       when reason in [:unavailable, :rate_limited, :conditional_write_failed],
-       do: {:error, :unavailable}
-
-  defp dependency_error(_), do: {:error, :internal}
-
   defp locale(nil, _), do: nil
   defp locale(list, hint), do: LocaleAllowlist.resolve(list, hint)
-
-  defp entropy(bytes) do
-    {:ok, :crypto.strong_rand_bytes(bytes)}
-  rescue
-    _ -> {:error, :entropy_unavailable}
-  end
 end
 
 defimpl Inspect, for: DatadeftAuth.MagicLink.Service.Request do

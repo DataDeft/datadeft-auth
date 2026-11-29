@@ -1,6 +1,7 @@
 defmodule DatadeftAuth.AWS.DynamoDB.Authentication do
   @moduledoc false
-  alias DatadeftAuth.AWS.DynamoDB.{Keys, MagicLinks}
+  import DatadeftAuth.AWS.DynamoDB.Items, only: [number: 1, string: 1]
+  alias DatadeftAuth.AWS.DynamoDB.{Items, Keys, MagicLinks, Rotation}
   alias DatadeftAuth.MagicLink.Core.Email
 
   alias DatadeftAuth.MagicLink.Service.{
@@ -11,7 +12,6 @@ defmodule DatadeftAuth.AWS.DynamoDB.Authentication do
     UserId
   }
 
-  @u64_max 18_446_744_073_709_551_615
   @challenge_condition "entity_type = :magic_link AND attribute_not_exists(consumed_at_unix) AND expires_at_unix = :expected_expiry AND expires_at_unix >= :now AND email_normalized = :expected_email AND terms_version = :expected_terms AND privacy_version = :expected_privacy AND consented_at_unix = :expected_consent AND consented_at_unix > :zero"
 
   def commit(store, command) do
@@ -130,16 +130,11 @@ defmodule DatadeftAuth.AWS.DynamoDB.Authentication do
   defp user_actions(store, command, :create, user) do
     expected = command.magic_link
 
-    fields = %{
-      "user_id" => string(UserId.value(user)),
-      "email_normalized" => string(Email.value(expected.email))
-    }
-
     profile =
-      Keys.profile(user)
-      |> Map.merge(fields)
-      |> Map.merge(%{
+      Map.merge(Keys.profile(user), %{
         "entity_type" => string("user_profile"),
+        "user_id" => string(UserId.value(user)),
+        "email_normalized" => string(Email.value(expected.email)),
         "disabled" => %{"BOOL" => false},
         "terms_version" => string(expected.terms_version),
         "privacy_version" => string(expected.privacy_version),
@@ -152,15 +147,9 @@ defmodule DatadeftAuth.AWS.DynamoDB.Authentication do
         else: [store.storage_key, store.previous_storage_key]
 
     Enum.reduce_while(keys, {:ok, [put(store, profile)]}, fn storage_key, {:ok, actions} ->
-      case Keys.user_email(storage_key, expected.email) do
-        {:ok, email_key} ->
-          item =
-            email_key |> Map.merge(fields) |> Map.put("entity_type", string("user_email_lookup"))
-
-          {:cont, {:ok, actions ++ [put(store, item)]}}
-
-        error ->
-          {:halt, error}
+      case Rotation.lookup_item(storage_key, expected.email, user) do
+        {:ok, item} -> {:cont, {:ok, actions ++ [put(store, item)]}}
+        error -> {:halt, error}
       end
     end)
   end
@@ -178,7 +167,7 @@ defmodule DatadeftAuth.AWS.DynamoDB.Authentication do
                expected.expires_at_unix,
                expected.consented_at_unix
              ],
-             &u64?/1
+             &Items.u64?/1
            ),
          true <- command.session_expires_at_unix >= command.now_unix,
          true <- valid_string?(expected.terms_version) and valid_string?(expected.privacy_version) do
@@ -208,8 +197,5 @@ defmodule DatadeftAuth.AWS.DynamoDB.Authentication do
       action("Put", store, %{"Item" => item, "ConditionExpression" => "attribute_not_exists(pk)"})
 
   defp key(pk, sk), do: %{"pk" => string(pk), "sk" => string(sk)}
-  defp number(value), do: %{"N" => Integer.to_string(value)}
-  defp string(value), do: %{"S" => value}
-  defp u64?(value), do: is_integer(value) and value >= 0 and value <= @u64_max
   defp valid_string?(value), do: is_binary(value) and String.valid?(value)
 end

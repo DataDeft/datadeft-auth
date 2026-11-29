@@ -16,11 +16,11 @@ run = "mix test --warnings-as-errors"
 
 [tasks.compatibility-test]
 description = "Run repository vectors (DD_AUTH_COMPATIBILITY_DIR required)"
-run = "mix test --warnings-as-errors --include repository"
+run = "mix test --warnings-as-errors --only repository"
 
 [tasks.dynamodb-compatibility-test]
 description = "Mixed-language shared-counter tests (DynamoDB Local and Rust required)"
-run = "mix test --warnings-as-errors --include dynamodb"
+run = "mix test --warnings-as-errors --only dynamodb"
 
 [tasks.native-release-smoke]
 description = "Source-build a production Mix release and exercise its bundled NIF"

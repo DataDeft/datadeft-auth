@@ -43,18 +43,13 @@ defmodule DatadeftAuth.AWS.DynamoDB.Sessions do
   def owner_active(_, _, _), do: {:error, :internal}
 
   defp live_record(item, id, now) do
-    if Items.optional_string(item, "entity_type") == {:ok, "session"} do
-      with {:ok, revoked} <- Items.optional_u64(item, "revoked_at_unix") do
-        if revoked do
-          {:ok, nil}
-        else
-          with {:ok, expires} <- Items.required_u64(item, "expires_at_unix") do
-            if expires < now, do: {:ok, nil}, else: decode_record(item, id)
-          end
-        end
-      end
+    with true <- Items.optional_string(item, "entity_type") == {:ok, "session"},
+         {:ok, nil} <- Items.optional_u64(item, "revoked_at_unix"),
+         {:ok, expires} when expires >= now <- Items.required_u64(item, "expires_at_unix") do
+      decode_record(item, id)
     else
-      {:ok, nil}
+      {:error, _} = error -> error
+      _ -> {:ok, nil}
     end
   end
 
@@ -90,25 +85,15 @@ defmodule DatadeftAuth.AWS.DynamoDB.Sessions do
   defp revoke_under(store, storage_key, id, now) do
     case key(storage_key, id) do
       {:ok, key} ->
-        {module, state} = store.client
+        input = %{
+          "Key" => key,
+          "UpdateExpression" => "SET revoked_at_unix = :now",
+          "ConditionExpression" =>
+            "attribute_exists(pk) AND attribute_not_exists(revoked_at_unix)",
+          "ExpressionAttributeValues" => %{":now" => Items.number(now)}
+        }
 
-        case module.request(state, "UpdateItem", %{
-               "TableName" => store.table,
-               "Key" => key,
-               "UpdateExpression" => "SET revoked_at_unix = :now",
-               "ConditionExpression" =>
-                 "attribute_exists(pk) AND attribute_not_exists(revoked_at_unix)",
-               "ExpressionAttributeValues" => %{":now" => %{"N" => Integer.to_string(now)}}
-             }) do
-          {:ok, output} when is_map(output) ->
-            :ok
-
-          {:error, error} when error in [:conditional_write_failed, :unavailable] ->
-            {:error, error}
-
-          _ ->
-            {:error, :internal}
-        end
+        with {:ok, _} <- Items.request(store, "UpdateItem", input), do: :ok
 
       _ ->
         {:error, :internal}

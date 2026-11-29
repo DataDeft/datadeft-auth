@@ -9,6 +9,7 @@ defmodule DatadeftAuth.MagicLink.Service.Session do
   """
   alias DatadeftAuth.MagicLink.Service.{
     CountryPolicy,
+    Dependency,
     SessionCookie,
     SessionId,
     SessionRecord,
@@ -44,6 +45,8 @@ defmodule DatadeftAuth.MagicLink.Service.Session do
   @type failure :: {:error, :invalid_session | :unavailable | :internal}
   @u64_max 18_446_744_073_709_551_615
   @skew 60
+  # Narrower than Request and Flow: a failed conditional write maps to :internal.
+  @retryable [:unavailable, :rate_limited]
 
   @spec new(Keyring.t(), {module(), term()}, clock(), ages(), CountryPolicy.t()) ::
           {:ok, t()} | {:error, :invalid_config}
@@ -58,10 +61,11 @@ defmodule DatadeftAuth.MagicLink.Service.Session do
       )
       when is_atom(module) and is_function(clock, 0) and is_integer(idle) and is_integer(absolute) and
              idle > 0 and idle <= absolute and absolute <= 2_592_000 do
-    if (policy == :exact or match?(%CountryPolicy{}, policy)) and Code.ensure_loaded?(module) and
-         Enum.all?(
-           [:find_session, :is_session_owner_active, :revoke_session],
-           &function_exported?(module, &1, 3)
+    if (policy == :exact or match?(%CountryPolicy{}, policy)) and
+         Dependency.implements?(repository,
+           find_session: 3,
+           is_session_owner_active: 3,
+           revoke_session: 3
          ) do
       {:ok,
        %__MODULE__{
@@ -100,7 +104,7 @@ defmodule DatadeftAuth.MagicLink.Service.Session do
     with {:ok, now} <- now(service) do
       case module.revoke_session(repo, id, now) do
         :ok -> :ok
-        {:error, reason} -> dependency_error(reason)
+        {:error, reason} -> Dependency.error(reason, @retryable)
         _ -> {:error, :internal}
       end
     end
@@ -157,7 +161,7 @@ defmodule DatadeftAuth.MagicLink.Service.Session do
       {:ok, %Validated{record: row, cookie: cookie, validated_at: now}}
     else
       {:error, :invalid_token} -> {:error, :invalid_session}
-      {:error, reason} -> dependency_error(reason)
+      {:error, reason} -> Dependency.error(reason, @retryable)
       {:ok, none} when none in [nil, false] -> {:error, :invalid_session}
       false -> {:error, :invalid_session}
       _ -> {:error, :internal}
@@ -194,18 +198,7 @@ defmodule DatadeftAuth.MagicLink.Service.Session do
   defp country_matches?(policy, bound, {:authenticate, request}),
     do: CountryPolicy.pin(policy, request) == bound
 
-  defp now(%__MODULE__{clock: clock}) do
-    case clock.() do
-      {:ok, now} when is_integer(now) and now in 0..@u64_max -> {:ok, now}
-      {:error, reason} -> dependency_error(reason)
-      _ -> {:error, :internal}
-    end
-  end
-
-  defp dependency_error(reason) when reason in [:unavailable, :rate_limited],
-    do: {:error, :unavailable}
-
-  defp dependency_error(_), do: {:error, :internal}
+  defp now(%__MODULE__{clock: clock}), do: Dependency.now(clock, @retryable)
 end
 
 defimpl Inspect, for: DatadeftAuth.MagicLink.Service.Session do

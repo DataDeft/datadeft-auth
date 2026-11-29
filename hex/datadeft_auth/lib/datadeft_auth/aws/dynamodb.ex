@@ -13,7 +13,7 @@ defmodule DatadeftAuth.AWS.DynamoDB do
   @behaviour DatadeftAuth.MagicLink.Service.SessionRepository
   @behaviour DatadeftAuth.PoW.ProofBudget
 
-  alias DatadeftAuth.AWS.DynamoDB.Keys
+  alias DatadeftAuth.AWS.DynamoDB.{Items, Keys}
   alias DatadeftAuth.AWS.StorageKey
   alias DatadeftAuth.PoW.ProofBudget
 
@@ -40,7 +40,7 @@ defmodule DatadeftAuth.AWS.DynamoDB do
   def new(table, %StorageKey{} = key, {module, _} = client, grace)
       when is_binary(table) and byte_size(table) in 3..255 and is_atom(module) and
              is_integer(grace) and grace >= 0 and grace <= @u64_max do
-    if Regex.match?(@table_name, table) and StorageKey.same?(key, key) and
+    if Regex.match?(@table_name, table) and StorageKey.valid?(key) and
          Code.ensure_loaded?(module) and function_exported?(module, :request, 3) do
       {:ok,
        %__MODULE__{table: table, storage_key: key, client: client, cleanup_grace_secs: grace}}
@@ -54,7 +54,7 @@ defmodule DatadeftAuth.AWS.DynamoDB do
   @doc "Configure a verify/read-only previous storage key for a rotation window."
   @spec with_previous_storage_key(t(), StorageKey.t()) :: {:ok, t()} | {:error, :invalid_config}
   def with_previous_storage_key(%__MODULE__{} = store, %StorageKey{} = key) do
-    if StorageKey.same?(key, key) do
+    if StorageKey.valid?(key) do
       previous = if StorageKey.same?(store.storage_key, key), do: nil, else: key
       {:ok, %{store | previous_storage_key: previous}}
     else
@@ -174,8 +174,8 @@ defmodule DatadeftAuth.AWS.DynamoDB do
           },
           %{
             ":entity" => %{"S" => "lifetime_counter"},
-            ":expires" => number(expires),
-            ":ttl" => number(saturating_add(expires, store.cleanup_grace_secs))
+            ":expires" => Items.number(expires),
+            ":ttl" => Items.number(Items.saturating_add(expires, store.cleanup_grace_secs))
           }
         )
       end
@@ -196,7 +196,7 @@ defmodule DatadeftAuth.AWS.DynamoDB do
         {:ok, :denied}
       else
         start = if window_secs == 0, do: 0, else: div(now, window_secs) * window_secs
-        expires = saturating_add(start, window_secs)
+        expires = Items.saturating_add(start, window_secs)
 
         increment(
           store,
@@ -212,9 +212,9 @@ defmodule DatadeftAuth.AWS.DynamoDB do
           },
           %{
             ":entity" => %{"S" => "rate_counter"},
-            ":window_start" => number(start),
-            ":window_expires" => number(expires),
-            ":ttl" => number(saturating_add(expires, store.cleanup_grace_secs))
+            ":window_start" => Items.number(start),
+            ":window_expires" => Items.number(expires),
+            ":ttl" => Items.number(Items.saturating_add(expires, store.cleanup_grace_secs))
           }
         )
       end
@@ -224,28 +224,21 @@ defmodule DatadeftAuth.AWS.DynamoDB do
   def check_rate_limit(_, _, _, _, _), do: {:error, :invalid_input}
 
   defp increment(store, key, limit, update, names, values) do
-    {module, state} = store.client
-
     input = %{
-      "TableName" => store.table,
       "Key" => key,
       "UpdateExpression" => update,
       "ConditionExpression" => @condition,
       "ExpressionAttributeNames" => names,
       "ExpressionAttributeValues" =>
-        Map.merge(values, %{":limit" => number(limit), ":one" => number(1)})
+        Map.merge(values, %{":limit" => Items.number(limit), ":one" => Items.number(1)})
     }
 
-    case module.request(state, "UpdateItem", input) do
-      {:ok, output} when is_map(output) -> {:ok, :allowed}
+    case Items.request(store, "UpdateItem", input) do
+      {:ok, _} -> {:ok, :allowed}
       {:error, :conditional_write_failed} -> {:ok, :denied}
-      {:error, :unavailable} -> {:error, :unavailable}
-      _ -> {:error, :internal}
+      error -> error
     end
   end
-
-  defp number(value), do: %{"N" => Integer.to_string(value)}
-  defp saturating_add(left, right), do: min(left + right, @u64_max)
 end
 
 defimpl Inspect, for: DatadeftAuth.AWS.DynamoDB do

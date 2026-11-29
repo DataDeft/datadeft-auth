@@ -14,6 +14,7 @@ defmodule DatadeftAuth.MagicLink.Service.Flow do
     Challenge,
     CommitAuthentication,
     CountryPolicy,
+    Dependency,
     SessionCookie,
     SessionId,
     User,
@@ -113,12 +114,12 @@ defmodule DatadeftAuth.MagicLink.Service.Flow do
       when is_binary(terms) and is_binary(privacy) and is_function(clock, 0) and is_list(opts) do
     with true <- String.valid?(terms) and String.valid?(privacy),
          true <-
-           dependency?(repo,
+           Dependency.implements?(repo,
              find_magic_link_for_authentication: 2,
              find_user_for_authentication: 2,
              commit_magic_link_authentication: 2
            ),
-         true <- dependency?(limiter, check_rate_limit: 5),
+         true <- Dependency.implements?(limiter, check_rate_limit: 5),
          {:ok, policy} <- Keyword.validate(opts, @defaults),
          true <- valid_policy?(policy) do
       {:ok,
@@ -139,7 +140,7 @@ defmodule DatadeftAuth.MagicLink.Service.Flow do
   @doc "Throttle and inspect a link, without consuming it or creating an account or session."
   @spec land(t(), term()) :: {:ok, Landing.t()} | failure()
   def land(%__MODULE__{} = service, raw_token) do
-    with {:ok, now} <- clock(service),
+    with {:ok, now} <- Dependency.now(service.io.clock),
          {:ok, token} <- Token.parse(raw_token),
          {:ok, selector} <- Lookup.selector(service.lookup_key, token),
          :ok <- throttle(service, :landing, selector, now),
@@ -155,7 +156,7 @@ defmodule DatadeftAuth.MagicLink.Service.Flow do
              {selector, verifier, account},
              expiry,
              now,
-             &entropy/1
+             &Dependency.entropy/1
            ) do
       {:ok,
        %Landing{
@@ -173,7 +174,7 @@ defmodule DatadeftAuth.MagicLink.Service.Flow do
   def read_state(%__MODULE__{} = service, cookie) do
     {keys, _} = service.cookie_keys
 
-    with {:ok, now} <- clock(service),
+    with {:ok, now} <- Dependency.now(service.io.clock),
          {:ok, state} <- ConfirmCookie.read(keys, cookie, now, service.policy.flow_ttl),
          :ok <- throttle(service, :landing, state.selector, now),
          {:ok, row} <- read_challenge(service, state.selector),
@@ -196,7 +197,7 @@ defmodule DatadeftAuth.MagicLink.Service.Flow do
     {keys, _} = service.cookie_keys
 
     with :ok <- country_shape(country),
-         {:ok, now} <- clock(service),
+         {:ok, now} <- Dependency.now(service.io.clock),
          {:ok, country} <- pin_country(service, country),
          {:ok, state} <- ConfirmCookie.verify(keys, cookie, nonce, now, service.policy.flow_ttl),
          :ok <- throttle(service, :consume, state.selector, now),
@@ -283,7 +284,7 @@ defmodule DatadeftAuth.MagicLink.Service.Flow do
          {:ok, row} <- verify_candidate(row, state.verifier),
          :ok <- match_account(service, row, state.account),
          :ok <- challenge_live(service, row, now),
-         {:ok, user} <- dependency(repo.find_user_for_authentication(context, row.email)),
+         {:ok, user} <- Dependency.result(repo.find_user_for_authentication(context, row.email)),
          {:ok, user} <- plan_user(user, row.email) do
       {:ok,
        %AuthenticationExpectation{
@@ -315,7 +316,7 @@ defmodule DatadeftAuth.MagicLink.Service.Flow do
   end
 
   defp new_id(module, prefix, count) do
-    with {:ok, bytes} <- entropy(count),
+    with {:ok, bytes} <- Dependency.entropy(count),
          do: module.parse(prefix <> Base.encode16(bytes, case: :lower))
   end
 
@@ -336,7 +337,7 @@ defmodule DatadeftAuth.MagicLink.Service.Flow do
   end
 
   defp read_challenge(%{io: %{repository: {repo, state}}}, selector),
-    do: dependency(repo.find_magic_link_for_authentication(state, selector))
+    do: Dependency.result(repo.find_magic_link_for_authentication(state, selector))
 
   defp verify_candidate(nil, verifier) do
     _ = Lookup.matches?(verifier, verifier)
@@ -402,29 +403,13 @@ defmodule DatadeftAuth.MagicLink.Service.Flow do
 
     key = "magic-link:" <> Atom.to_string(stage) <> ":selector:" <> Lookup.storage_value(selector)
 
-    case dependency(limiter.check_rate_limit(context, key, limit, seconds, now)) do
+    case Dependency.result(limiter.check_rate_limit(context, key, limit, seconds, now)) do
       {:ok, :allowed} -> :ok
       {:ok, :denied} -> {:error, :magic_link_unavailable}
       {:error, _} = error -> error
       _ -> {:error, :internal}
     end
   end
-
-  defp clock(%{io: %{clock: clock}}) do
-    case dependency(clock.()) do
-      {:ok, now} when is_integer(now) and now in 0..@u64_max -> {:ok, now}
-      {:error, _} = error -> error
-      _ -> {:error, :internal}
-    end
-  end
-
-  defp dependency({:ok, _} = success), do: success
-
-  defp dependency({:error, reason})
-       when reason in [:unavailable, :rate_limited, :conditional_write_failed],
-       do: {:error, :unavailable}
-
-  defp dependency(_), do: {:error, :internal}
 
   defp flow_error({:error, :invalid_token}), do: {:error, :magic_link_unavailable}
 
@@ -456,19 +441,6 @@ defmodule DatadeftAuth.MagicLink.Service.Flow do
 
   defp valid_window?(_), do: false
   defp positive_bounded?(value, max), do: is_integer(value) and value > 0 and value <= max
-
-  defp dependency?({module, _}, callbacks) when is_atom(module),
-    do:
-      Code.ensure_loaded?(module) and
-        Enum.all?(callbacks, fn {name, arity} -> function_exported?(module, name, arity) end)
-
-  defp dependency?(_, _), do: false
-
-  defp entropy(bytes) do
-    {:ok, :crypto.strong_rand_bytes(bytes)}
-  rescue
-    _ -> {:error, :entropy_unavailable}
-  end
 end
 
 defimpl Inspect, for: DatadeftAuth.MagicLink.Service.Flow do

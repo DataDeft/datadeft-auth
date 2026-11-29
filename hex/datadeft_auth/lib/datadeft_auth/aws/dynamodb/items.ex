@@ -3,6 +3,24 @@ defmodule DatadeftAuth.AWS.DynamoDB.Items do
 
   @u64_max 18_446_744_073_709_551_615
 
+  # Every client call adds the table and normalizes the result to the fixed
+  # adapter errors; callers that need transaction cancellations call directly.
+  def request(store, operation, input) do
+    {module, state} = store.client
+
+    case module.request(state, operation, Map.put(input, "TableName", store.table)) do
+      {:ok, output} when is_map(output) -> {:ok, output}
+      {:error, :unavailable} -> {:error, :unavailable}
+      {:error, :conditional_write_failed} -> {:error, :conditional_write_failed}
+      _ -> {:error, :internal}
+    end
+  end
+
+  def string(value), do: %{"S" => value}
+  def number(value), do: %{"N" => Integer.to_string(value)}
+  def u64?(value), do: is_integer(value) and value >= 0 and value <= @u64_max
+  def saturating_add(left, right), do: min(left + right, @u64_max)
+
   def required_string(item, name) do
     with {:ok, value} when not is_nil(value) <- optional_string(item, name) do
       {:ok, value}

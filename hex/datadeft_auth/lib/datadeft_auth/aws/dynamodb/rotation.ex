@@ -21,7 +21,7 @@ defmodule DatadeftAuth.AWS.DynamoDB.Rotation do
   end
 
   def get(store, key) do
-    case request(store, "GetItem", %{"Key" => key, "ConsistentRead" => true}) do
+    case Items.request(store, "GetItem", %{"Key" => key, "ConsistentRead" => true}) do
       {:ok, %{"Item" => item}} when is_map(item) -> {:ok, item}
       {:ok, output} when not is_map_key(output, "Item") -> {:ok, nil}
       {:error, :unavailable} -> {:error, :unavailable}
@@ -33,16 +33,16 @@ defmodule DatadeftAuth.AWS.DynamoDB.Rotation do
     with {:ok, attributes} <- Keys.user_email(key, email) do
       {:ok,
        Map.merge(attributes, %{
-         "entity_type" => %{"S" => "user_email_lookup"},
-         "user_id" => %{"S" => UserId.value(id)},
-         "email_normalized" => %{"S" => Email.value(email)}
+         "entity_type" => Items.string("user_email_lookup"),
+         "user_id" => Items.string(UserId.value(id)),
+         "email_normalized" => Items.string(Email.value(email))
        })}
     end
   end
 
   def put_lookup(store, email, id) do
     with {:ok, item} <- lookup_item(store.storage_key, email, id) do
-      case request(store, "PutItem", %{
+      case Items.request(store, "PutItem", %{
              "Item" => item,
              "ConditionExpression" => "attribute_not_exists(pk)"
            }) do
@@ -59,12 +59,12 @@ defmodule DatadeftAuth.AWS.DynamoDB.Rotation do
     input = %{
       "FilterExpression" => "entity_type = :user_profile",
       "ProjectionExpression" => "user_id, email_normalized",
-      "ExpressionAttributeValues" => %{":user_profile" => %{"S" => "user_profile"}}
+      "ExpressionAttributeValues" => %{":user_profile" => Items.string("user_profile")}
     }
 
     input = if is_nil(start_key), do: input, else: Map.put(input, "ExclusiveStartKey", start_key)
 
-    with {:ok, output} <- request(store, "Scan", input),
+    with {:ok, output} <- Items.request(store, "Scan", input),
          {:ok, count} <- rekey_items(store, Map.get(output, "Items", []), count) do
       case Map.get(output, "LastEvaluatedKey") do
         nil -> {:ok, count}
@@ -79,7 +79,7 @@ defmodule DatadeftAuth.AWS.DynamoDB.Rotation do
     Enum.reduce_while(items, {:ok, count}, fn item, {:ok, count} ->
       case rekey_item(store, item) do
         {:ok, written?} ->
-          {:cont, {:ok, min(count + if(written?, do: 1, else: 0), 18_446_744_073_709_551_615)}}
+          {:cont, {:ok, Items.saturating_add(count, if(written?, do: 1, else: 0))}}
 
         error ->
           {:halt, error}
@@ -101,15 +101,4 @@ defmodule DatadeftAuth.AWS.DynamoDB.Rotation do
   end
 
   defp rekey_item(_, _), do: {:error, :internal}
-
-  defp request(store, operation, input) do
-    {module, state} = store.client
-
-    case module.request(state, operation, Map.put(input, "TableName", store.table)) do
-      {:ok, output} when is_map(output) -> {:ok, output}
-      {:error, :unavailable} -> {:error, :unavailable}
-      {:error, :conditional_write_failed} -> {:error, :conditional_write_failed}
-      _ -> {:error, :internal}
-    end
-  end
 end

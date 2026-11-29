@@ -3,35 +3,25 @@ defmodule DatadeftAuth.AWS.DynamoDB.MagicLinks do
   alias DatadeftAuth.AWS.DynamoDB.{Items, Rotation}
   alias DatadeftAuth.MagicLink.Core.{Email, Lookup}
   alias DatadeftAuth.MagicLink.Service.Challenge
-  @u64_max 18_446_744_073_709_551_615
 
   def put(store, %Challenge{} = record) do
     with :ok <- validate(record),
          {:ok, key} <- key(record.selector_lookup_hmac) do
       item =
         Map.merge(key, %{
-          "entity_type" => %{"S" => "magic_link"},
-          "email_normalized" => %{"S" => Email.value(record.email)},
-          "verifier_hash" => %{"S" => Lookup.storage_value(record.verifier_hash)},
-          "expires_at_unix" => number(record.expires_at_unix),
-          "terms_version" => %{"S" => record.terms_version},
-          "privacy_version" => %{"S" => record.privacy_version},
-          "consented_at_unix" => number(record.consented_at_unix),
-          "ttl" => number(min(record.expires_at_unix + store.cleanup_grace_secs, @u64_max))
+          "entity_type" => Items.string("magic_link"),
+          "email_normalized" => Items.string(Email.value(record.email)),
+          "verifier_hash" => Items.string(Lookup.storage_value(record.verifier_hash)),
+          "expires_at_unix" => Items.number(record.expires_at_unix),
+          "terms_version" => Items.string(record.terms_version),
+          "privacy_version" => Items.string(record.privacy_version),
+          "consented_at_unix" => Items.number(record.consented_at_unix),
+          "ttl" =>
+            Items.number(Items.saturating_add(record.expires_at_unix, store.cleanup_grace_secs))
         })
 
-      {module, state} = store.client
-
-      case module.request(state, "PutItem", %{
-             "TableName" => store.table,
-             "Item" => item,
-             "ConditionExpression" => "attribute_not_exists(pk)"
-           }) do
-        {:ok, output} when is_map(output) -> :ok
-        {:error, :conditional_write_failed} -> {:error, :conditional_write_failed}
-        {:error, :unavailable} -> {:error, :unavailable}
-        _ -> {:error, :internal}
-      end
+      input = %{"Item" => item, "ConditionExpression" => "attribute_not_exists(pk)"}
+      with {:ok, _} <- Items.request(store, "PutItem", input), do: :ok
     end
   end
 
@@ -47,7 +37,10 @@ defmodule DatadeftAuth.AWS.DynamoDB.MagicLinks do
   def key(%Lookup{kind: :selector, bytes: bytes} = lookup)
       when is_binary(bytes) and byte_size(bytes) == 32 do
     {:ok,
-     %{"pk" => %{"S" => "ML#" <> Lookup.storage_value(lookup)}, "sk" => %{"S" => "CHALLENGE"}}}
+     %{
+       "pk" => Items.string("ML#" <> Lookup.storage_value(lookup)),
+       "sk" => Items.string("CHALLENGE")
+     }}
   end
 
   def key(_), do: {:error, :invalid_input}
@@ -57,7 +50,7 @@ defmodule DatadeftAuth.AWS.DynamoDB.MagicLinks do
            record.verifier_hash,
          %Email{} <- record.email,
          {:ok, _} <- Email.from_normalized(Email.value(record.email)),
-         true <- u64?(record.expires_at_unix) and u64?(record.consented_at_unix),
+         true <- Items.u64?(record.expires_at_unix) and Items.u64?(record.consented_at_unix),
          true <- is_binary(record.terms_version) and is_binary(record.privacy_version),
          true <- String.valid?(record.terms_version) and String.valid?(record.privacy_version) do
       :ok
@@ -92,7 +85,4 @@ defmodule DatadeftAuth.AWS.DynamoDB.MagicLinks do
       _ -> {:error, :internal}
     end
   end
-
-  defp u64?(value), do: is_integer(value) and value >= 0 and value <= @u64_max
-  defp number(value), do: %{"N" => Integer.to_string(value)}
 end

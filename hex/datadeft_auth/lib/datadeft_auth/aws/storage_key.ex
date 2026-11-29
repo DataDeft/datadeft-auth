@@ -36,6 +36,11 @@ defmodule DatadeftAuth.AWS.StorageKey do
   def hmac(_, _, _), do: {:error, :invalid_framing}
 
   @doc false
+  @spec valid?(term()) :: boolean()
+  def valid?(%__MODULE__{bytes: bytes}), do: is_binary(bytes) and byte_size(bytes) == 32
+  def valid?(_), do: false
+
+  @doc false
   @spec same?(t(), t()) :: boolean()
   def same?(%__MODULE__{bytes: left}, %__MODULE__{bytes: right})
       when is_binary(left) and byte_size(left) == 32 and is_binary(right) and

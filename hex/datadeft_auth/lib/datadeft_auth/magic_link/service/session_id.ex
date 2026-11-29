@@ -6,7 +6,7 @@ defmodule DatadeftAuth.MagicLink.Service.SessionId do
 
   @spec parse(term()) :: {:ok, t()} | {:error, :invalid_session_id}
   def parse("sid-" <> hex = value) when byte_size(hex) == 64 do
-    if Regex.match?(~r/\A[0-9a-f]+\z/, hex),
+    if match?({:ok, _}, Base.decode16(hex, case: :lower)),
       do: {:ok, %__MODULE__{value: value}},
       else: {:error, :invalid_session_id}
   end

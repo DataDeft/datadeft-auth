@@ -104,18 +104,17 @@ if Code.ensure_loaded?(Plug.Conn) do
     """
     @spec open(Plug.Conn.t(), t()) :: Plug.Conn.t()
     def open(%Plug.Conn{method: "GET"} = conn, %__MODULE__{} = config) do
+      conn = security_headers(conn)
+
       case land(conn, config) do
         {:ok, conn, _} ->
           redirect(conn, config.opts.confirm_page)
 
         {:error, :magic_link_unavailable} ->
-          conn
-          |> security_headers()
-          |> reason("magic_link_unusable")
-          |> redirect(config.opts.confirm_page)
+          conn |> reason("magic_link_unusable") |> redirect(config.opts.confirm_page)
 
         {:error, cause} ->
-          conn |> security_headers() |> refusal(cause)
+          refusal(conn, cause)
       end
     end
 
@@ -129,6 +128,8 @@ if Code.ensure_loaded?(Plug.Conn) do
     @spec landing(Plug.Conn.t(), t(), (binary(), binary() -> iodata())) :: Plug.Conn.t()
     def landing(%Plug.Conn{method: "GET"} = conn, %__MODULE__{} = config, render)
         when is_function(render, 2) do
+      conn = security_headers(conn)
+
       case land(conn, config) do
         {:ok, conn, result} ->
           page = render.(result.account, ConfirmCookie.confirmation(result.flow))
@@ -136,7 +137,6 @@ if Code.ensure_loaded?(Plug.Conn) do
 
         {:error, :magic_link_unavailable} ->
           conn
-          |> security_headers()
           |> reason("magic_link_unusable")
           |> put_resp_content_type("text/html")
           |> finish(
@@ -145,7 +145,7 @@ if Code.ensure_loaded?(Plug.Conn) do
           )
 
         {:error, cause} ->
-          conn |> security_headers() |> refusal(cause)
+          refusal(conn, cause)
       end
     end
 
@@ -229,11 +229,9 @@ if Code.ensure_loaded?(Plug.Conn) do
 
       if Input.same_origin_post?(conn, config.origin) do
         with {:ok, cookie} <- Input.cookie(conn, @session),
-             {:ok, record} <- Session.validate_for_logout(config.session, cookie) do
-          case Session.revoke(config.session, record.session_id) do
-            :ok -> conn |> clear(config, :session) |> redirect(config.opts.after_logout)
-            {:error, cause} -> session_refusal(conn, config, cause)
-          end
+             {:ok, record} <- Session.validate_for_logout(config.session, cookie),
+             :ok <- Session.revoke(config.session, record.session_id) do
+          conn |> clear(config, :session) |> redirect(config.opts.after_logout)
         else
           {:error, cause} -> session_refusal(conn, config, cause)
         end
@@ -250,7 +248,7 @@ if Code.ensure_loaded?(Plug.Conn) do
       with {:ok, result} <- Flow.land(config.flow, Input.token(conn.query_string)),
            {:ok, conn} <-
              set_cookie(
-               security_headers(conn),
+               conn,
                config,
                :confirm,
                ConfirmCookie.cookie_value(result.flow),
@@ -262,23 +260,17 @@ if Code.ensure_loaded?(Plug.Conn) do
 
     defp confirm_body(conn, config, cookie) do
       case Input.confirmation_body(conn) do
-        {:ok, nonce, conn} ->
-          case Flow.confirm(config.flow, cookie, nonce, country(conn, config)) do
-            {:ok, result} ->
-              case set_cookie(conn, config, :session, result.session_cookie, config.idle) do
-                {:ok, conn} ->
-                  conn |> clear(config, :confirm) |> redirect(config.opts.after_sign_in)
+        {:ok, nonce, conn} -> commit(conn, config, cookie, nonce)
+        {:error, cause, conn} -> confirmation_error(conn, config, cause)
+      end
+    end
 
-                {:error, cause} ->
-                  confirmation_error(conn, config, cause)
-              end
-
-            {:error, cause} ->
-              confirmation_error(conn, config, cause)
-          end
-
-        {:error, cause, conn} ->
-          confirmation_error(conn, config, cause)
+    defp commit(conn, config, cookie, nonce) do
+      with {:ok, result} <- Flow.confirm(config.flow, cookie, nonce, country(conn, config)),
+           {:ok, conn} <- set_cookie(conn, config, :session, result.session_cookie, config.idle) do
+        conn |> clear(config, :confirm) |> redirect(config.opts.after_sign_in)
+      else
+        {:error, cause} -> confirmation_error(conn, config, cause)
       end
     end
 
