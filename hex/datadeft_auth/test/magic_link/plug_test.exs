@@ -113,6 +113,10 @@ defmodule DatadeftAuth.MagicLink.PlugTest do
           send(owner, {:callback_raised, callback})
           raise "synthetic dependency fault"
 
+        {{:exit, ^callback}, owner} ->
+          send(owner, {:callback_raised, callback})
+          exit({:timeout, {GenServer, :call, [pid, :synthetic, 5_000]}})
+
         _ ->
           :ok
       end
@@ -304,6 +308,13 @@ defmodule DatadeftAuth.MagicLink.PlugTest do
     rejected = Web.landing(conn(:get, "/auth/magic-link/landing?token=bad"), web, render)
     assert rejected.status == 200
     assert get_resp_header(rejected, "set-cookie") == []
+
+    for broken <- [fn _, _ -> raise "template" end, fn _, _ -> :not_iodata end] do
+      failed = Web.landing(conn(:get, "/auth/magic-link/landing?token=" <> token), web, broken)
+      assert_unavailable(failed)
+      assert failed.private[:datadeft_auth_reason] == "magic_link_render_failed"
+      assert get_resp_header(failed, "set-cookie") == []
+    end
   end
 
   test "confirm uses one origin and one nonce; protected pages and logout use live storage", %{
@@ -516,6 +527,16 @@ defmodule DatadeftAuth.MagicLink.PlugTest do
     assert_receive {:callback_raised, :revoke}
     refute_received {:callback_raised, :revoke}
     assert Agent.get(store, & &1.session.revoked_at_unix) == nil
+  end
+
+  test "an exiting dependency, like a GenServer.call timeout, gets the fixed 503",
+       %{web: web, store: store} do
+    {_, _, flow_cookie} = open_flow(web)
+    Agent.update(store, &%{&1 | raise_on: {:exit, :challenge}})
+    state = get_state(web, flow_cookie)
+    assert_unavailable(state)
+    refute clears_flow?(state)
+    assert_receive {:callback_raised, :challenge}
   end
 
   test "raising clocks are contained and a failed refresh does not end the session", %{web: web} do

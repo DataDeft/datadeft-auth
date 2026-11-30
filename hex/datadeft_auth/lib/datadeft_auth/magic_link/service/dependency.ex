@@ -14,13 +14,14 @@ defmodule DatadeftAuth.MagicLink.Service.Dependency do
 
   def implements?(_, _), do: false
 
-  def now(clock, retryable \\ @retryable, exception_reason \\ :internal) do
-    case invoke(clock, exception_reason) do
-      {:ok, now} when is_integer(now) and now in 0..@u64_max -> {:ok, now}
-      {:error, reason} -> error(reason, retryable)
-      _ -> {:error, :internal}
-    end
-  end
+  # A raise maps straight to exception_reason; only a returned error goes
+  # through the retryable list.
+  def now(clock, retryable \\ @retryable, exception_reason \\ :internal),
+    do: invoke(fn -> clock_result(clock.(), retryable) end, exception_reason)
+
+  defp clock_result({:ok, now}, _) when is_integer(now) and now in 0..@u64_max, do: {:ok, now}
+  defp clock_result({:error, reason}, retryable), do: error(reason, retryable)
+  defp clock_result(_, _), do: {:error, :internal}
 
   # A raised callback carries no typed retry signal; e.g. a write may have
   # committed before it raised. Never attach exception data to the refusal.
@@ -31,6 +32,9 @@ defmodule DatadeftAuth.MagicLink.Service.Dependency do
   # flow state, like any untyped storage failure.
   def read(dependency, callback, args), do: call(dependency, callback, args, :unavailable)
 
+  # Exits are caught too: a GenServer.call timeout is the common outage, and
+  # the contract has no 500. A linked task the callback leaves running can
+  # still kill the request process later, so adapters must not leave one.
   defp invoke(callback, exception_reason) do
     callback.()
   rescue

@@ -129,6 +129,8 @@ if Code.ensure_loaded?(Plug.Conn) do
     Server-rendered alternative to open/2. The renderer receives the account
     label and nonce; it must HTML-escape both and present a same-origin POST
     form. The helper adds no-store/framing/referrer protections and the cookie.
+    A renderer that raises or returns non-iodata gets the generic 503 and no
+    new flow cookie.
     """
     @spec landing(Plug.Conn.t(), t(), (binary(), binary() -> iodata())) :: Plug.Conn.t()
     def landing(%Plug.Conn{method: "GET"} = conn, %__MODULE__{} = config, render)
@@ -136,9 +138,11 @@ if Code.ensure_loaded?(Plug.Conn) do
       conn = security_headers(conn)
 
       case land(conn, config) do
-        {:ok, conn, result} ->
-          page = render.(result.account, ConfirmCookie.confirmation(result.flow))
-          conn |> put_resp_content_type("text/html") |> finish(200, page)
+        {:ok, landed, result} ->
+          case render_page(render, result.account, ConfirmCookie.confirmation(result.flow)) do
+            {:ok, page} -> landed |> put_resp_content_type("text/html") |> finish(200, page)
+            :error -> refusal(conn, :render_failed)
+          end
 
         {:error, :magic_link_unavailable} ->
           conn
@@ -264,6 +268,15 @@ if Code.ensure_loaded?(Plug.Conn) do
       end
     end
 
+    # The renderer is app code; its failure must not become a 500.
+    defp render_page(render, account, confirmation) do
+      {:ok, IO.iodata_to_binary(render.(account, confirmation))}
+    rescue
+      _ -> :error
+    catch
+      _, _ -> :error
+    end
+
     defp confirm_body(conn, config, cookie) do
       case Input.confirmation_body(conn) do
         {:ok, nonce, conn} -> commit(conn, config, cookie, nonce)
@@ -381,6 +394,7 @@ if Code.ensure_loaded?(Plug.Conn) do
     defp http_reason(:unsupported_media_type), do: "magic_link_unsupported_media_type"
     defp http_reason(:payload_too_large), do: "magic_link_payload_too_large"
     defp http_reason(:body_already_parsed), do: "magic_link_body_already_parsed"
+    defp http_reason(:render_failed), do: "magic_link_render_failed"
     defp http_reason(:magic_link_unavailable), do: "magic_link_unusable"
     defp http_reason(:unavailable), do: "magic_link_dependency_unavailable"
     defp http_reason(:outbox_unavailable), do: "magic_link_outbox_unavailable"

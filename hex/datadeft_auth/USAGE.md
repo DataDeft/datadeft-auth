@@ -165,6 +165,14 @@ persists the challenge, then passes a redacted `Mail` to the outbox. Render its
 bearer token only for delivery. The host application must render the same
 public response for sent and throttled outcomes and own edge/IP/global limits.
 
+Injected callbacks should return their typed errors. One that raises, throws
+or exits, such as a `GenServer.call` timeout, gets the generic `503`, never a
+`500`. A raised read keeps the user's flow cookie; a raised write or limit
+check may already have applied, so it clears the flow. Don't leave linked work
+running after a callback returns: a `Task.async` task that outlives a caught
+timeout can still crash the request process later. Use
+`Task.Supervisor.async_nolink/3` instead.
+
 ## 7. Scanner-safe flow with injected storage
 
 Your Plug/Bandit application owns routes, rendering, authorization and edge
@@ -214,8 +222,10 @@ instead of `open/2` and `flow_state/2`. Mount flow-state and confirmation under
 read their own bounded bodies; don't run generic body parsers first. A
 body-reading handler that sees already-populated Plug body parameters returns
 the generic `503` and reports `magic_link_body_already_parsed` or
-`pow_body_already_parsed` internally. Confirmation leaves the flow cookie
-intact on this mount error. Log only `conn.private[:datadeft_auth_reason]`
+`pow_body_already_parsed` internally. It checks this only after its own method,
+origin, cookie and media-type checks pass, so a request that fails one of
+those still gets its usual `400`. Confirmation leaves the flow cookie intact on
+this mount error. Log only `conn.private[:datadeft_auth_reason]`
 for these handlers, never the raw request,
 full connection, URL query, body, or cookie and response headers. Apply this
 logging exclusion at the app, proxy, and edge before deployment.
