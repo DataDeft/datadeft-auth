@@ -91,6 +91,8 @@ defmodule DatadeftAuth.MagicLink.Service.SessionTest do
   end
 
   defmodule Revocation do
+    @behaviour DatadeftAuth.MagicLink.Service.SessionRepository
+
     def find_session(_, _, _), do: {:ok, nil}
     def is_session_owner_active(_, _, _), do: {:ok, false}
     def revoke_session(result, _, _), do: result

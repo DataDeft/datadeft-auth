@@ -17,7 +17,11 @@ defmodule DatadeftAuth.Token.Base62 do
   end
 
   @spec decode(term()) :: {:ok, binary()} | {:error, :invalid_base62}
-  def decode(encoded) when is_binary(encoded), do: number(encoded, 0)
+  def decode(encoded) when is_binary(encoded) do
+    lead = rem(byte_size(encoded), @group_width)
+    number(encoded, if(lead == 0, do: @group_width, else: lead), 0)
+  end
+
   def decode(_), do: {:error, :invalid_base62}
 
   defp groups(value, acc) when value < @group_radix, do: digits(value, acc)
@@ -38,17 +42,28 @@ defmodule DatadeftAuth.Token.Base62 do
 
   defp digit(value), do: :binary.at(@alphabet, rem(value, 62))
 
-  defp number(<<>>, 0), do: {:ok, <<>>}
-  defp number(<<>>, integer), do: {:ok, :binary.encode_unsigned(integer)}
+  # Like encode: each group folds into a small integer, then costs one bignum
+  # step. Only the most significant group may be shorter.
+  defp number(<<>>, _, 0), do: {:ok, <<>>}
+  defp number(<<>>, _, integer), do: {:ok, :binary.encode_unsigned(integer)}
 
-  defp number(<<byte, rest::binary>>, integer) when byte in ?0..?9,
-    do: number(rest, integer * 62 + byte - ?0)
+  defp number(encoded, width, integer) do
+    <<group::binary-size(width), rest::binary>> = encoded
 
-  defp number(<<byte, rest::binary>>, integer) when byte in ?A..?Z,
-    do: number(rest, integer * 62 + byte - ?A + 10)
+    with {:ok, value} <- group_value(group, 0),
+         do: number(rest, @group_width, integer * @group_radix + value)
+  end
 
-  defp number(<<byte, rest::binary>>, integer) when byte in ?a..?z,
-    do: number(rest, integer * 62 + byte - ?a + 36)
+  defp group_value(<<>>, value), do: {:ok, value}
 
-  defp number(_, _), do: {:error, :invalid_base62}
+  defp group_value(<<byte, rest::binary>>, value) when byte in ?0..?9,
+    do: group_value(rest, value * 62 + byte - ?0)
+
+  defp group_value(<<byte, rest::binary>>, value) when byte in ?A..?Z,
+    do: group_value(rest, value * 62 + byte - ?A + 10)
+
+  defp group_value(<<byte, rest::binary>>, value) when byte in ?a..?z,
+    do: group_value(rest, value * 62 + byte - ?a + 36)
+
+  defp group_value(_, _), do: {:error, :invalid_base62}
 end

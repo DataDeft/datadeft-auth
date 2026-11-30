@@ -31,7 +31,9 @@ defmodule DatadeftAuth.Token.Base62Test do
   end
 
   test "rejects every non-alphabet byte, including whitespace and invalid UTF-8" do
-    for input <- [" A", "A\nB", "A\rB", "ABC@123", "é", <<255>>, nil] do
+    later_group = String.duplicate("A", 17) <> "@"
+
+    for input <- [" A", "A\nB", "A\rB", "ABC@123", "é", <<255>>, later_group, nil] do
       assert Base62.decode(input) == {:error, :invalid_base62}
     end
   end

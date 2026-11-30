@@ -51,23 +51,25 @@ use aws_sdk_dynamodb::operation::{
     transact_write_items::TransactWriteItemsError, update_item::UpdateItemError,
 };
 #[cfg(feature = "aws")]
+use aws_sdk_dynamodb::types::error::TransactionCanceledException;
+#[cfg(feature = "aws")]
 use aws_sdk_secretsmanager::operation::get_secret_value::GetSecretValueError;
 #[cfg(feature = "aws")]
 use aws_sdk_sesv2::operation::send_email::SendEmailError;
 
 #[cfg(feature = "aws")]
 pub(crate) fn map_get_item_error(error: SdkError<GetItemError>) -> AwsAdapterError {
-    classify_metadata(&error).unwrap_or(AwsAdapterError::DependencyUnavailable)
+    classify_metadata(&error)
 }
 
 #[cfg(feature = "aws")]
 pub(crate) fn map_scan_error(error: SdkError<ScanError>) -> AwsAdapterError {
-    classify_metadata(&error).unwrap_or(AwsAdapterError::DependencyUnavailable)
+    classify_metadata(&error)
 }
 
 #[cfg(feature = "aws")]
 pub(crate) fn map_query_error(error: SdkError<QueryError>) -> AwsAdapterError {
-    classify_metadata(&error).unwrap_or(AwsAdapterError::DependencyUnavailable)
+    classify_metadata(&error)
 }
 
 /// Map an admin mutation transaction failure. The layout is `[update, audit
@@ -87,12 +89,7 @@ where
     if let Some(TransactWriteItemsError::TransactionCanceledException(exception)) =
         error.as_service_error()
     {
-        let codes = exception
-            .cancellation_reasons()
-            .iter()
-            .map(|reason| reason.code())
-            .collect::<Vec<_>>();
-        return match codes.as_slice() {
+        return match cancellation_codes(exception).as_slice() {
             [Some("ConditionalCheckFailed"), Some("None") | None] => {
                 AwsAdapterError::ConditionalWriteFailed
             }
@@ -116,7 +113,7 @@ where
     {
         return AwsAdapterError::ConditionalWriteFailed;
     }
-    classify_metadata(&error).unwrap_or(AwsAdapterError::DependencyUnavailable)
+    classify_metadata(&error)
 }
 
 #[cfg(feature = "aws")]
@@ -133,7 +130,7 @@ where
     {
         return AwsAdapterError::ConditionalWriteFailed;
     }
-    classify_metadata(&error).unwrap_or(AwsAdapterError::DependencyUnavailable)
+    classify_metadata(&error)
 }
 
 #[cfg(feature = "aws")]
@@ -143,12 +140,7 @@ pub(crate) fn map_authentication_transact_write_items_error<R>(
     if let Some(TransactWriteItemsError::TransactionCanceledException(exception)) =
         error.as_service_error()
     {
-        let codes = exception
-            .cancellation_reasons()
-            .iter()
-            .map(|reason| reason.code())
-            .collect::<Vec<_>>();
-        return classify_authentication_cancellation_codes(&codes);
+        return classify_authentication_cancellation_codes(&cancellation_codes(exception));
     }
     match error.code() {
         Some("IdempotentParameterMismatchException") | Some("ValidationException") => {
@@ -216,18 +208,29 @@ pub(crate) fn map_secretsmanager_get_secret_value_error(
     AwsAdapterError::DependencyUnavailable
 }
 
+/// Only an exact conditional-check code is a failed condition; any other code,
+/// or none, is a retryable outage.
 #[cfg(feature = "aws")]
-fn classify_metadata<E, R>(error: &SdkError<E, R>) -> Option<AwsAdapterError>
+fn classify_metadata<E, R>(error: &SdkError<E, R>) -> AwsAdapterError
 where
     SdkError<E, R>: ProvideErrorMetadata,
 {
     match error.code() {
         Some("ConditionalCheckFailed") | Some("ConditionalCheckFailedException") => {
-            Some(AwsAdapterError::ConditionalWriteFailed)
+            AwsAdapterError::ConditionalWriteFailed
         }
-        Some("TransactionCanceledException") => Some(AwsAdapterError::DependencyUnavailable),
-        Some(_) | None => None,
+        Some(_) | None => AwsAdapterError::DependencyUnavailable,
     }
+}
+
+/// One code per transaction action, in request order.
+#[cfg(feature = "aws")]
+fn cancellation_codes(exception: &TransactionCanceledException) -> Vec<Option<&str>> {
+    exception
+        .cancellation_reasons()
+        .iter()
+        .map(|reason| reason.code())
+        .collect()
 }
 
 #[cfg(all(test, feature = "aws"))]
