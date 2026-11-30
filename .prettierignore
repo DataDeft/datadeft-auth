@@ -2,4 +2,3 @@
 **/_build/
 hex/examples/bandit_magic_link/priv/dd_protect/
 **/deps/
-**/native/vendor/

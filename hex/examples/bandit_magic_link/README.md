@@ -10,8 +10,8 @@ persistent storage.
 
 ## Run it
 
-Use a full repository checkout, Elixir ≥ 1.16, OTP ≥ 26, and the repository's
-pinned Rust toolchain. From the repository root:
+Use a full repository checkout, Elixir ≥ 1.16 and OTP ≥ 26. From the repository
+root:
 
 ```sh
 mise run bandit-verify
