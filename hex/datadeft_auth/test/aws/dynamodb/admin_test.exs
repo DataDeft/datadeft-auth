@@ -24,6 +24,19 @@ defmodule DatadeftAuth.AWS.DynamoDB.AdminTest do
         ] do
       assert {:error, :invalid_input} = Actor.new(id, reason)
     end
+
+    {:ok, id} = UserId.parse(@user)
+    unused = {__MODULE__, :no_repository_call}
+
+    for handle <- [
+          "sih_" <> String.duplicate("AC", 32),
+          "sih_" <> String.duplicate("a", 63),
+          "sid_" <> String.duplicate("ac", 32),
+          nil
+        ] do
+      assert Admin.revoke_session(unused, id, handle, actor, fn -> {:ok, 100} end) ==
+               {:error, :invalid_input}
+    end
   end
 
   @tag :dynamodb

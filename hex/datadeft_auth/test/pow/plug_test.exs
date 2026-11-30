@@ -171,7 +171,15 @@ defmodule DatadeftAuth.PoW.PlugTest do
       assert Plug.validate(post("/auth/pow/validate", body), config).status == 400
     end
 
-    for options <- [[cookie_path: "/; Secure"], [cookie_name: "DD_POW"], [insecure_local: true]] do
+    service_clock = fn -> {:ok, @seconds} end
+
+    for options <- [
+          [cookie_path: "/; Secure"],
+          [cookie_name: "DD_POW"],
+          [insecure_local: true],
+          [clock: service_clock],
+          [clock: fn -> raise "clock" end]
+        ] do
       assert {:error, :invalid_config} =
                Plug.new(@origin, secret, policy, ring, {__MODULE__, store}, options)
     end

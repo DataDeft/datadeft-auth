@@ -172,8 +172,12 @@ defmodule DatadeftAuth.AWS.DynamoDB.Admin do
       ]
     }
 
-    case request(store, "TransactWriteItems", input) do
-      {:ok, _} ->
+    # Items.request drops cancellation reasons, so the transaction calls the
+    # client directly; each item already names its table.
+    {module, state} = store.client
+
+    case module.request(state, "TransactWriteItems", input) do
+      {:ok, output} when is_map(output) ->
         :ok
 
       {:error, {:transaction_canceled, ["ConditionalCheckFailed", audit]}}
@@ -183,8 +187,8 @@ defmodule DatadeftAuth.AWS.DynamoDB.Admin do
       {:error, {:transaction_canceled, _}} ->
         {:error, :unavailable}
 
-      {:error, reason} when reason in [:internal, :unavailable] ->
-        {:error, reason}
+      {:error, :unavailable} ->
+        {:error, :unavailable}
 
       _ ->
         {:error, :internal}
@@ -217,7 +221,7 @@ defmodule DatadeftAuth.AWS.DynamoDB.Admin do
 
     query = pk |> by_prefix(@session_prefix) |> put_start_key(start)
 
-    with {:ok, output} <- request(store, "Query", query),
+    with {:ok, output} <- Items.request(store, "Query", query),
          {:ok, acc} <- collect_sessions(store, id, Map.get(output, "Items", []), acc) do
       case output["LastEvaluatedKey"] do
         key when is_nil(key) or key == %{} ->
@@ -244,7 +248,7 @@ defmodule DatadeftAuth.AWS.DynamoDB.Admin do
   defp page(store, operation, query, cursor, limit, partition, parse) do
     with {:ok, start} <- decode_cursor(cursor, partition),
          input = query |> Map.put("Limit", limit) |> put_start_key(start),
-         {:ok, output} <- request(store, operation, input),
+         {:ok, output} <- Items.request(store, operation, input),
          {:ok, items} <- parse_items(Map.get(output, "Items", []), parse),
          {:ok, next} <- encode_cursor(output["LastEvaluatedKey"], partition) do
       {:ok, %{items: items, next: next}}
@@ -461,25 +465,6 @@ defmodule DatadeftAuth.AWS.DynamoDB.Admin do
     end
   end
 
-  defp handle("sih_" <> hex = handle) when byte_size(hex) == 64 do
-    if Regex.match?(~r/\A[0-9a-f]{64}\z/, hex), do: {:ok, handle}, else: {:error, :internal}
-  end
-
-  defp handle(_), do: {:error, :internal}
-
-  defp request(store, operation, input) do
-    {module, state} = store.client
-
-    input =
-      if operation == "TransactWriteItems",
-        do: input,
-        else: Map.put(input, "TableName", store.table)
-
-    case module.request(state, operation, input) do
-      {:ok, output} when is_map(output) -> {:ok, output}
-      {:error, {:transaction_canceled, _}} = error when operation == "TransactWriteItems" -> error
-      {:error, reason} when reason in [:internal, :unavailable] -> {:error, reason}
-      _ -> {:error, :internal}
-    end
-  end
+  defp handle(handle),
+    do: if(SessionSummary.handle?(handle), do: {:ok, handle}, else: {:error, :internal})
 end

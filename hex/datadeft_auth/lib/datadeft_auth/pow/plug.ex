@@ -37,9 +37,11 @@ if Code.ensure_loaded?(Plug.Conn) do
     Configure the exact origin, independent PoW keys, policy and shared budget
     store. Optional settings: :cookie_name (dd_pow), :cookie_path (/),
     :same_site (:lax), and :insecure_local (loopback HTTP only). The injected
-    clock returns Unix milliseconds; injected entropy must return 16 fresh
-    CSPRNG bytes. An optional :classify callback supplies the solve-class byte.
-    Use :previous_secret to verify, but never mint, challenges during rotation.
+    clock returns bare Unix milliseconds, not the services' `{:ok, seconds}`;
+    `new/6` calls it once and rejects any other shape. Injected entropy must
+    return 16 fresh CSPRNG bytes. An optional :classify callback supplies the
+    solve-class byte. Use :previous_secret to verify, but never mint,
+    challenges during rotation.
     """
     @spec new(binary(), Secret.t(), Policy.t(), Keyring.t(), {module(), term()}, keyword()) ::
             {:ok, t()} | {:error, :invalid_config}
@@ -63,7 +65,8 @@ if Code.ensure_loaded?(Plug.Conn) do
            true <- Code.ensure_loaded?(module) and function_exported?(module, :spend, 5),
            {:ok, name, attributes} <- Cookie.validate(opts, local),
            %{clock: clock, entropy: entropy, classify: classify} = io <- Map.new(opts),
-           true <- is_function(clock, 0) and is_function(entropy, 0) and is_function(classify, 1) do
+           true <- is_function(clock, 0) and is_function(entropy, 0) and is_function(classify, 1),
+           {:ok, _} <- timestamp(clock) do
         {:ok,
          %__MODULE__{
            origin: origin,

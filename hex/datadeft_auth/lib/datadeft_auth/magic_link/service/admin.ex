@@ -169,11 +169,8 @@ defmodule DatadeftAuth.MagicLink.Service.Admin do
 
   defp checked_id(_), do: {:error, :invalid_input}
 
-  defp check_handle("sih_" <> hex) when byte_size(hex) == 64 do
-    if Regex.match?(~r/\A[0-9a-f]{64}\z/, hex), do: :ok, else: {:error, :invalid_input}
-  end
-
-  defp check_handle(_), do: {:error, :invalid_input}
+  defp check_handle(handle),
+    do: if(SessionSummary.handle?(handle), do: :ok, else: {:error, :invalid_input})
 
   defp classify_revocation(repo, id, handle) do
     with {:ok, sessions} <- query(repo, :list_sessions_for_user, [id]) do

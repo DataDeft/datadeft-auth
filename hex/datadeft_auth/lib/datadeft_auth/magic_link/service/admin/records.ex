@@ -27,6 +27,13 @@ defmodule DatadeftAuth.MagicLink.Service.Admin.SessionSummary do
   defstruct @enforce_keys ++ [:revoked_at_unix, :revoked_by]
   @type t :: %__MODULE__{}
 
+  @doc false
+  # The full mutation handle: "sih_" and 64 lowercase hex digits.
+  def handle?("sih_" <> hex) when byte_size(hex) == 64,
+    do: match?({:ok, _}, Base.decode16(hex, case: :lower))
+
+  def handle?(_), do: false
+
   @doc "Short display label; never use it in place of a handle."
   @spec display_id(t()) :: binary()
   def display_id(%__MODULE__{handle: "sih_" <> <<short::binary-size(8), _::binary>>}),

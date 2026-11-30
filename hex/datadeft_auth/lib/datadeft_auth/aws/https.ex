@@ -3,6 +3,7 @@ defmodule DatadeftAuth.AWS.HTTPS do
 
   # Older inets transparently repeats a POST after 503 + Retry-After and
   # does not expose an option to disable it. 9.6.1 is the verified floor.
+  # Client.new/3 checks this once before handing out post/3.
   def supported? do
     with version when is_list(version) <- Application.spec(:inets, :vsn),
          {:ok, version} <- Version.parse(List.to_string(version)) do
@@ -13,12 +14,6 @@ defmodule DatadeftAuth.AWS.HTTPS do
   end
 
   def post("https://" <> _ = url, headers, body) do
-    if supported?(), do: https_post(url, headers, body), else: {:error, :unavailable}
-  end
-
-  def post(_, _, _), do: {:error, :unavailable}
-
-  defp https_post(url, headers, body) do
     {{"content-type", type}, headers} = List.keytake(headers, "content-type", 0)
     headers = Enum.map(headers, fn {k, v} -> {String.to_charlist(k), String.to_charlist(v)} end)
     request = {String.to_charlist(url), headers, String.to_charlist(type), body}
@@ -50,4 +45,6 @@ defmodule DatadeftAuth.AWS.HTTPS do
         {:error, :unavailable}
     end
   end
+
+  def post(_, _, _), do: {:error, :unavailable}
 end
