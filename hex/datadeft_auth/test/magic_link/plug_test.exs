@@ -437,6 +437,18 @@ defmodule DatadeftAuth.MagicLink.PlugTest do
     assert Web.confirm(confirm, web).status == 303
   end
 
+  test "a missing content type stays a shape error behind a pass-through parser", %{web: web} do
+    parsers = Plug.Parsers.init(parsers: [:json], pass: ["*/*"], json_decoder: Jason)
+
+    result =
+      conn(:post, "/auth/magic-link/request", @request_body)
+      |> Plug.Parsers.call(parsers)
+      |> Web.request(web)
+
+    assert {result.status, result.resp_body} == {400, @bad_request}
+    assert result.private[:datadeft_auth_reason] == "magic_link_unsupported_media_type"
+  end
+
   test "raising request, flow and session dependencies produce fixed refusals without write retries",
        %{web: web, store: store} do
     for fault <- [:persist, :delivery] do
@@ -452,18 +464,22 @@ defmodule DatadeftAuth.MagicLink.PlugTest do
     confirm = confirmation(web, flow_cookie)
     open = conn(:get, "/auth/magic-link/open?token=" <> token)
 
-    for fault <- [:limit, :challenge] do
+    # A raised read keeps the flow; a raised limiter write may have counted.
+    for {fault, cleared} <- [limit: true, challenge: false] do
       Agent.update(store, &%{&1 | raise_on: fault})
       assert_unavailable(Web.open(open, web))
-      assert_unavailable(get_state(web, flow_cookie))
+      state = get_state(web, flow_cookie)
+      assert_unavailable(state)
+      assert clears_flow?(state) == cleared
       assert_receive {:callback_raised, ^fault}
       assert_receive {:callback_raised, ^fault}
     end
 
-    for fault <- [:user, :commit] do
+    for {fault, cleared} <- [user: false, commit: true] do
       Agent.update(store, &%{&1 | raise_on: fault})
       refused = Web.confirm(confirm, web)
       assert_unavailable(refused)
+      assert clears_flow?(refused) == cleared
 
       refute Enum.any?(
                get_resp_header(refused, "set-cookie"),
@@ -483,6 +499,7 @@ defmodule DatadeftAuth.MagicLink.PlugTest do
       Agent.update(store, &%{&1 | raise_on: fault})
       assert {:error, response} = Web.authenticate(me, web)
       assert_unavailable(response)
+      assert response.private[:datadeft_auth_reason] == "session_unavailable"
       assert get_resp_header(response, "set-cookie") == []
     end
 
@@ -599,6 +616,12 @@ defmodule DatadeftAuth.MagicLink.PlugTest do
     assert response.halted
     assert get_resp_header(response, "cache-control") == ["no-store"]
     assert get_resp_header(response, "content-type") == ["application/json"]
+  end
+
+  defp clears_flow?(response) do
+    response
+    |> get_resp_header("set-cookie")
+    |> Enum.any?(&String.starts_with?(&1, "dd_auth_confirm=; "))
   end
 
   defp assert_parsed_body_refusal(response) do

@@ -162,10 +162,10 @@ defmodule DatadeftAuth.MagicLink.Service.Session do
          {:ok, cookie} <- SessionCookie.open(service.keyring, value, now, ages),
          true <- country_matches?(service.country_policy, cookie.country, use),
          {:ok, %SessionRecord{} = row} <-
-           Dependency.call(repo, :find_session, [cookie.session_id, now]),
+           Dependency.read(repo, :find_session, [cookie.session_id, now]),
          true <- live?(row, cookie.session_id, now, absolute),
          {:ok, true} <-
-           Dependency.call(repo, :is_session_owner_active, [row.user_id, row.created_at_unix]) do
+           Dependency.read(repo, :is_session_owner_active, [row.user_id, row.created_at_unix]) do
       {:ok, %Validated{record: row, cookie: cookie, validated_at: now}}
     else
       {:error, :invalid_token} -> {:error, :invalid_session}

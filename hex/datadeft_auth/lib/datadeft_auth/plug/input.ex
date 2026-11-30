@@ -62,12 +62,11 @@ if Code.ensure_loaded?(Plug.Conn) do
 
     defp trim_trailing_ows(pair, n), do: binary_part(pair, 0, n)
 
-    def bounded_body(
-          %{body_params: %Plug.Conn.Unfetched{aspect: :body_params}} = conn,
-          allowed,
-          cap
-        ) do
+    # Check the media type first: a parser fills an empty map for a request
+    # without one, and that is the client's shape error, not a mount error.
+    def bounded_body(conn, allowed, cap) do
       with {:ok, mime} <- content_type(conn, allowed),
+           :ok <- unparsed(conn),
            :ok <- content_length(conn, cap) do
         case read_body(conn,
                length: cap + 1,
@@ -85,7 +84,8 @@ if Code.ensure_loaded?(Plug.Conn) do
     end
 
     # Never use a pre-parsed map: the original size and duplicate fields are lost.
-    def bounded_body(conn, _, _), do: {:error, :body_already_parsed, conn}
+    defp unparsed(%{body_params: %Plug.Conn.Unfetched{aspect: :body_params}}), do: :ok
+    defp unparsed(_), do: {:error, :body_already_parsed}
 
     defp content_type(conn, allowed) do
       case get_req_header(conn, "content-type") do

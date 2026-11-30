@@ -136,6 +136,21 @@ defmodule DatadeftAuth.PoW.PlugTest do
     end
   end
 
+  test "a missing content type stays a shape error behind a pass-through parser", %{
+    config: config
+  } do
+    parsers = Elixir.Plug.Parsers.init(parsers: [:json], pass: ["*/*"], json_decoder: Jason)
+
+    untyped =
+      conn(:post, "/auth/pow/create", "{}")
+      |> put_req_header("origin", @origin)
+      |> Elixir.Plug.Parsers.call(parsers)
+
+    response = Plug.create(untyped, config)
+    assert response.status == 400
+    assert response.private[:datadeft_auth_reason] == "pow_bad_request"
+  end
+
   test "rejects cross-origin, extra or repeated fields, media type, and overlong requests", %{
     config: config,
     keys: {secret, policy, ring},

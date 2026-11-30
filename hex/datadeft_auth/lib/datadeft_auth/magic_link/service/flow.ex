@@ -286,7 +286,7 @@ defmodule DatadeftAuth.MagicLink.Service.Flow do
          :ok <- challenge_live(service, row, now),
          {:ok, user} <-
            repo
-           |> Dependency.call(:find_user_for_authentication, [row.email])
+           |> Dependency.read(:find_user_for_authentication, [row.email])
            |> Dependency.result(),
          {:ok, user} <- plan_user(user, row.email) do
       {:ok,
@@ -342,7 +342,7 @@ defmodule DatadeftAuth.MagicLink.Service.Flow do
   defp read_challenge(%{io: %{repository: repo}}, selector),
     do:
       repo
-      |> Dependency.call(:find_magic_link_for_authentication, [selector])
+      |> Dependency.read(:find_magic_link_for_authentication, [selector])
       |> Dependency.result()
 
   defp verify_candidate(nil, verifier) do

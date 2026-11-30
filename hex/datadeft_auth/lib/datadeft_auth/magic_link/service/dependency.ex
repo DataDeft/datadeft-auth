@@ -27,6 +27,10 @@ defmodule DatadeftAuth.MagicLink.Service.Dependency do
   def call({module, state}, callback, args, exception_reason \\ :internal),
     do: invoke(fn -> apply(module, callback, [state | args]) end, exception_reason)
 
+  # A raised read changed nothing: a retryable outage that keeps temporary
+  # flow state, like any untyped storage failure.
+  def read(dependency, callback, args), do: call(dependency, callback, args, :unavailable)
+
   defp invoke(callback, exception_reason) do
     callback.()
   rescue
