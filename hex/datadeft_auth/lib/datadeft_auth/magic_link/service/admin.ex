@@ -11,6 +11,7 @@ defmodule DatadeftAuth.MagicLink.Service.Admin do
 
   @u64_max 18_446_744_073_709_551_615
   @clock_skew_secs 60
+  @retryable [:unavailable, :rate_limited]
 
   @type repository :: {module(), term()}
   @type clock :: (-> {:ok, non_neg_integer()} | {:error, atom()})
@@ -300,25 +301,18 @@ defmodule DatadeftAuth.MagicLink.Service.Admin do
     _ -> {:error, :unavailable}
   end
 
-  # Admin reports a raising clock as unavailable.
+  # Admin reports a raising clock or repository as unavailable.
   defp timestamp(clock) when is_function(clock, 0),
-    do: Dependency.now(clock, [:unavailable, :rate_limited], :unavailable)
+    do: Dependency.now(clock, @retryable, :unavailable)
 
   defp timestamp(_), do: {:error, :invalid_input}
 
-  defp call({module, state}, function, args) when is_atom(module) do
-    apply(module, function, [state | args])
-  rescue
-    _ -> {:error, :unavailable}
-  catch
-    _, _ -> {:error, :unavailable}
-  end
+  defp call({module, _} = repository, function, args) when is_atom(module),
+    do: Dependency.call(repository, function, args, :unavailable)
 
   defp call(_, _, _), do: {:error, :internal}
 
-  defp dependency_error({:error, error}) when error in [:unavailable, :rate_limited],
-    do: {:error, :unavailable}
-
+  defp dependency_error({:error, reason}), do: Dependency.error(reason, @retryable)
   defp dependency_error(_), do: {:error, :internal}
 end
 

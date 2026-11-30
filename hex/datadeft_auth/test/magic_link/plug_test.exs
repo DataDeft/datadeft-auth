@@ -108,7 +108,7 @@ defmodule DatadeftAuth.MagicLink.PlugTest do
     end
 
     defp fault!(pid, callback) do
-      case Agent.get(pid, &{&1[:raise_on], &1.owner}) do
+      case Agent.get(pid, &{&1.raise_on, &1.owner}) do
         {^callback, owner} ->
           send(owner, {:callback_raised, callback})
           raise "synthetic dependency fault"
@@ -124,7 +124,14 @@ defmodule DatadeftAuth.MagicLink.PlugTest do
 
     {:ok, store} =
       Agent.start_link(fn ->
-        %{owner: owner, limit: {:ok, :allowed}, row: nil, session: nil, revoke: :ok}
+        %{
+          owner: owner,
+          limit: {:ok, :allowed},
+          row: nil,
+          session: nil,
+          revoke: :ok,
+          raise_on: nil
+        }
       end)
 
     db = {Store, store}
@@ -433,20 +440,20 @@ defmodule DatadeftAuth.MagicLink.PlugTest do
   test "raising request, flow and session dependencies produce fixed refusals without write retries",
        %{web: web, store: store} do
     for fault <- [:persist, :delivery] do
-      Agent.update(store, &Map.put(&1, :raise_on, fault))
+      Agent.update(store, &%{&1 | raise_on: fault})
       assert_unavailable(send_request(web))
       assert_receive {:callback_raised, ^fault}
       refute_received {:callback_raised, ^fault}
       refute_received {:mail, _}
     end
 
-    Agent.update(store, &Map.delete(&1, :raise_on))
+    Agent.update(store, &%{&1 | raise_on: nil})
     {_, token, flow_cookie} = open_flow(web)
     confirm = confirmation(web, flow_cookie)
     open = conn(:get, "/auth/magic-link/open?token=" <> token)
 
     for fault <- [:limit, :challenge] do
-      Agent.update(store, &Map.put(&1, :raise_on, fault))
+      Agent.update(store, &%{&1 | raise_on: fault})
       assert_unavailable(Web.open(open, web))
       assert_unavailable(get_state(web, flow_cookie))
       assert_receive {:callback_raised, ^fault}
@@ -454,7 +461,7 @@ defmodule DatadeftAuth.MagicLink.PlugTest do
     end
 
     for fault <- [:user, :commit] do
-      Agent.update(store, &Map.put(&1, :raise_on, fault))
+      Agent.update(store, &%{&1 | raise_on: fault})
       refused = Web.confirm(confirm, web)
       assert_unavailable(refused)
 
@@ -468,18 +475,18 @@ defmodule DatadeftAuth.MagicLink.PlugTest do
       assert Agent.get(store, & &1.row.consumed_at_unix) == nil
     end
 
-    Agent.update(store, &Map.delete(&1, :raise_on))
+    Agent.update(store, &%{&1 | raise_on: nil})
     session_cookie = authenticate_flow(confirm, web)
     me = conn(:get, "/me") |> put_req_header("cookie", session_cookie)
 
     for fault <- [:session, :owner] do
-      Agent.update(store, &Map.put(&1, :raise_on, fault))
+      Agent.update(store, &%{&1 | raise_on: fault})
       assert {:error, response} = Web.authenticate(me, web)
       assert_unavailable(response)
       assert get_resp_header(response, "set-cookie") == []
     end
 
-    Agent.update(store, &Map.put(&1, :raise_on, :revoke))
+    Agent.update(store, &%{&1 | raise_on: :revoke})
 
     logout =
       conn(:post, "/auth/logout")

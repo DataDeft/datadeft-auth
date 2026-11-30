@@ -170,12 +170,7 @@ if Code.ensure_loaded?(Plug.Conn) do
     end
 
     defp reject(conn, reason) do
-      label =
-        if reason == :body_already_parsed,
-          do: "pow_body_already_parsed",
-          else: Flow.reason(reason)
-
-      conn = put_private(conn, :datadeft_auth_reason, label)
+      conn = put_private(conn, :datadeft_auth_reason, label(reason))
 
       case reason do
         x when x in [:proof_required, :budget_exhausted, :solution_rejected] ->
@@ -190,6 +185,10 @@ if Code.ensure_loaded?(Plug.Conn) do
           reply(conn, 503, Refusal.unavailable())
       end
     end
+
+    # Plug-level reasons first; the rest are PoW.Flow's.
+    defp label(:body_already_parsed), do: "pow_body_already_parsed"
+    defp label(reason), do: Flow.reason(reason)
 
     defp reply(conn, 204, ""), do: conn |> no_store() |> send_resp(204, "") |> halt()
 

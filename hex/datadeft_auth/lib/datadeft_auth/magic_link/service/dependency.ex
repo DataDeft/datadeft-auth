@@ -24,8 +24,8 @@ defmodule DatadeftAuth.MagicLink.Service.Dependency do
 
   # A raised callback carries no typed retry signal; e.g. a write may have
   # committed before it raised. Never attach exception data to the refusal.
-  def call({module, state}, callback, args),
-    do: invoke(fn -> apply(module, callback, [state | args]) end, :internal)
+  def call({module, state}, callback, args, exception_reason \\ :internal),
+    do: invoke(fn -> apply(module, callback, [state | args]) end, exception_reason)
 
   defp invoke(callback, exception_reason) do
     callback.()
