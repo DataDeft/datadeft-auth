@@ -11,12 +11,13 @@ the owner's instruction to complete all remaining parity features in draft #45.
 3. **Gap.** The loopback fixture intentionally has no TLS, signing or credential
    provider. It cannot authenticate to AWS or load secrets or send mail.
 4. **Smallest solution.** Use the maintained optional `aws_signature` package
-   for SigV4 and OTP HTTPS for the three AWS protocols. The app injects a fresh
-   credential-provider function (including session tokens for role credentials),
-   region, and SES rendering. No global credential resolution, unsigned
-   fallback, new DynamoDB schema, or silent retries of ambiguous writes.
+   for SigV4 and OTP HTTPS for the three AWS protocols. The app supplies the
+   region and SES rendering; temporary credentials come from a supervised
+   [credential source](AWS-CREDENTIALS.md) (SSO profile or instance role). No
+   static keys, unsigned fallback, new DynamoDB schema, or silent retries of
+   ambiguous writes.
 5. **Cost.** One opt-in signing dependency, OTP TLS/HTTP applications, and a
-   rotation-aware credential provider supplied by the consuming app. Secret and
+   supervised credential source per app. Secret and
    signed-request data must not escape in inspection or errors. Keep calls out of
    framework-neutral cores.
 6. **Proof.** Pin a TLS request and SigV4 golden, exercise typed provider failures,
@@ -27,13 +28,25 @@ the owner's instruction to complete all remaining parity features in draft #45.
 
 ## Setup
 
-Add `{:aws_signature, "~> 0.4.3"}` to the application's dependencies.
-Use the AWS region and a zero-argument provider returning
-`DatadeftAuth.AWS.Credentials.new/3`. On ECS, use the task IAM role and
-refresh its temporary credentials, including the session token. The client
-calls the provider on every AWS request, so return a cached struct and refresh
-it before it expires; the app owns this refresh. Never log credential values, raw Finch telemetry metadata, or
-wire traffic.
+Add `{:aws_signature, "~> 0.4.3"}` to the application's dependencies. Start a
+credential source before anything that uses the client, then pass its name:
+
+```elixir
+# On ECS or EC2. On a laptop: source: {:sso_profile, "dev"}
+children = [
+  {DatadeftAuth.AWS.CredentialSource, name: MyApp.AwsCredentials, source: :instance_role}
+  # ... then the children that build and use the client
+]
+
+{:ok, client} = DatadeftAuth.AWS.Client.new("eu-central-1", MyApp.AwsCredentials)
+```
+
+There is no way to pass keys. `:instance_role` uses the ECS task role, or the
+EC2 instance profile through IMDSv2. `{:sso_profile, name}` uses an IAM Identity
+Center profile and its signed-in token cache. Watch
+`DatadeftAuth.AWS.CredentialSource.status/1` in health checks. See
+[AWS-CREDENTIALS.md](AWS-CREDENTIALS.md) for refresh and failure behavior.
+Never log credential values, raw Finch telemetry metadata, or wire traffic.
 
 ### Keep-alive with Finch
 
@@ -53,7 +66,8 @@ handshakes and tail latency under expected concurrency before increasing it.
 
 ### Built-in fallback
 
-Use `DatadeftAuth.AWS.Client.new/2` for the non-pooled OTP HTTPS transport.
+Use `DatadeftAuth.AWS.Client.new/2` (region and credential source name) for the
+non-pooled OTP HTTPS transport.
 It requires inets 9.6.1 or later (OTP 28.4.1 includes it). Older inets can
 silently replay authenticated POSTs on `503 Retry-After`; the built-in
 transport refuses to run there. This floor applies only to the built-in

@@ -386,7 +386,11 @@ set of keys.
 
 - **Elixir:** the Hex package is a native Elixir implementation. The Port-based
   `DatadeftAuth` process and its Rust executable are gone, and the API is new.
-  Follow [the Port cutover guide](../hex/datadeft_auth/PORT-CUTOVER.md).
+  Follow [the Port cutover guide](../hex/datadeft_auth/PORT-CUTOVER.md). AWS
+  credentials come only from a supervised
+  [credential source](../hex/datadeft_auth/AWS-CREDENTIALS.md): an SSO profile
+  or the instance role (ECS task role, EC2 instance profile). Keys cannot be
+  passed to the client.
 - **Logout is idempotent.** `revoke_session` returns `Ok` when the repository
   reports `DependencyError::ConditionalWriteFailed`. A logout that loses a race
   with another logout or an admin revoke now clears its cookie instead of

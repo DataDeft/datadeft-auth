@@ -31,7 +31,7 @@ and the [Bandit example](../examples/bandit_magic_link/README.md) for wiring.
    rotation window before retiring the previous key. Use a shared proof budget
    across all serving nodes; do not reset it during cutover.
 3. Match origin/cookie scope, confirmation URLs and request policies. Configure
-   the credential provider and delivery using [AWS-INTEGRATION.md](AWS-INTEGRATION.md).
+   the credential source and delivery using [AWS-INTEGRATION.md](AWS-INTEGRATION.md).
    Never send test links or write test accounts against production data.
 4. Rehearse scanner-safe landing, explicit confirmation, revocation/logout,
    and a disable/re-enable sequence. Monitor aggregate refusal counters only;

@@ -41,7 +41,7 @@ not a completed authentication system.
 - [x] Distinct-challenge account-creation contention across Rust and Elixir.
 - [x] Strongly consistent live session reads, owner watermark checks, and cross-language revocation.
 - [x] Audited administration, pagination, stale-enable fencing and mixed-runtime login/disable race.
-- [x] Signed DynamoDB adapter with an app-owned credential provider.
+- [x] Signed DynamoDB adapter with library-managed SSO or instance-role credentials ([AWS-CREDENTIALS.md](AWS-CREDENTIALS.md)).
 - [x] SES v2 and Secrets Manager loading/rotation with injected-transport tests.
 - [ ] Live AWS acceptance in a maintainer-owned test account.
 

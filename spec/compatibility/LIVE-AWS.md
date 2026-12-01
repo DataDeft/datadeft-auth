@@ -27,7 +27,8 @@ This task does not create or delete infrastructure or publish anything.
 - Configure a verified SES sender and a maintainer-controlled test inbox in that
   region. In the SES sandbox the recipient also needs verification. Use actual
   delivery to that dedicated inbox, not the SES simulator or a customer inbox.
-- Use a short-lived sandbox role session. Scope `dynamodb:UpdateItem` and
+- Use a sandbox role: an IAM Identity Center permission set reached through an
+  SSO profile on a laptop, or the task role on ECS. Scope `dynamodb:UpdateItem` and
   `dynamodb:GetItem` to the exact test table, `secretsmanager:GetSecretValue` to
   the exact test secret (allow the two stages), and `ses:SendEmail` to the
   verified sandbox sender identity and dedicated recipient. Allow `kms:Decrypt`
@@ -41,10 +42,11 @@ The smoke lives in the unpublished
 [AWS transport example](../../hex/examples/aws_transports/README.md), which
 shares its sandbox checks with the transport smoke. Install its dependencies
 with `mise -C hex/examples/aws_transports run deps`.
-Use the maintainer's credential broker or AWS CLI session tooling to supply
-`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN` to the test
-process. Do not put them in shell history, the repo, chat or CI. Do not use shell
-tracing or HTTP debug logs. Supply these additional local environment variables:
+Credentials come from the library's credential source, never from keys or
+`AWS_*` credential variables. Pass `--sso-profile NAME` for a sandbox IAM
+Identity Center profile in `~/.aws/config` with an active sign-in (the token
+cache in `~/.aws/sso/cache`), or `--instance-role` on ECS or EC2. Do not use
+shell tracing or HTTP debug logs. Supply these local settings:
 
 | Variable | Value |
 | --- | --- |
@@ -55,10 +57,11 @@ tracing or HTTP debug logs. Supply these additional local environment variables:
 | `DD_AUTH_AWS_FROM` | Verified sender address (one plain address) |
 | `DD_AUTH_AWS_INBOX` | Controlled inbox address (one plain address) |
 
-1. `mise run aws-acceptance -- --preflight` checks configuration and the
-   built-in HTTPS requirement; it makes no AWS requests.
-2. `mise run aws-acceptance -- --live` signs real Secrets Manager, DynamoDB
-   and SES requests using the temporary session token. It checks both secret
+1. `mise run aws-acceptance -- --preflight --sso-profile NAME` checks
+   configuration and the built-in HTTPS requirement; it makes no AWS requests.
+2. `mise run aws-acceptance -- --live --sso-profile NAME` waits for temporary
+   credentials, then signs real Secrets Manager, DynamoDB and SES requests with
+   them. It checks both secret
    stages and session-cookie key rotation, spends from one counter across the
    rotation and strongly reads its final count, then submits one synthetic
    message through the SES adapter. The message contains no token or login URL.

@@ -2,8 +2,9 @@ defmodule DatadeftAuth.Test.LocalDynamo do
   @moduledoc false
   @behaviour DatadeftAuth.AWS.DynamoDB.Client
 
-  alias DatadeftAuth.AWS.{Client, Credentials}
+  alias DatadeftAuth.AWS.Client
   alias DatadeftAuth.AWS.DynamoDB.SignedClient
+  alias DatadeftAuth.Test.AwsCredentials
 
   # The real signed operation and response decoder, with test-only transport
   # to the loopback DynamoDB server. The AWS client never has a local endpoint
@@ -30,9 +31,7 @@ defmodule DatadeftAuth.Test.LocalDynamo do
         end
 
         with {:ok, client} <-
-               Client.new("eu-central-1", fn -> Credentials.new("local", "local") end,
-                 transport: transport
-               ) do
+               Client.new("eu-central-1", AwsCredentials.start(), transport: transport) do
           {:ok, {SignedClient, client}}
         end
 

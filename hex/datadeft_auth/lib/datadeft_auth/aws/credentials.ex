@@ -1,18 +1,18 @@
 defmodule DatadeftAuth.AWS.Credentials do
   @moduledoc """
-  Redacted SigV4 credentials supplied by the application. For role credentials,
-  include the session token. The application owns acquisition and refresh.
-  Do not log, serialize, or retain expired credentials.
+  Redacted temporary SigV4 credentials. Only `DatadeftAuth.AWS.CredentialSource`
+  produces them; applications cannot pass keys to the client.
   """
   @enforce_keys [:access_key_id, :secret_access_key, :session_token]
   defstruct @enforce_keys
   @opaque t :: %__MODULE__{}
 
-  @spec new(binary(), binary(), binary() | nil) :: {:ok, t()} | {:error, :invalid_credentials}
-  def new(access, secret, token \\ nil) do
+  @doc false
+  @spec new(binary(), binary(), binary()) :: {:ok, t()} | {:error, :invalid_credentials}
+  def new(access, secret, token) do
     if is_binary(access) and byte_size(access) in 1..128 and
          Regex.match?(~r/\A[A-Za-z0-9]+\z/, access) and
-         valid_secret?(secret) and (is_nil(token) or valid_token?(token)) do
+         valid_secret?(secret) and valid_token?(token) do
       {:ok, %__MODULE__{access_key_id: access, secret_access_key: secret, session_token: token}}
     else
       {:error, :invalid_credentials}

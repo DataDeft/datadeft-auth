@@ -1,7 +1,7 @@
 defmodule DatadeftAuth.AWS.SESTest do
   use ExUnit.Case, async: true
 
-  alias DatadeftAuth.AWS.{Client, Credentials, SES}
+  alias DatadeftAuth.AWS.{Client, SES}
   alias DatadeftAuth.AWS.SES.Rendered
   alias DatadeftAuth.MagicLink.Core.{Email, Token}
   alias DatadeftAuth.MagicLink.Service.Mail
@@ -96,7 +96,7 @@ defmodule DatadeftAuth.AWS.SESTest do
 
   defp client(transport) do
     {:ok, client} =
-      Client.new("eu-central-1", fn -> Credentials.new("Synthetic", "synthetic") end,
+      Client.new("eu-central-1", DatadeftAuth.Test.AwsCredentials.start(),
         transport: transport,
         clock: fn -> ~U[2026-07-09 12:00:00Z] end
       )

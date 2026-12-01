@@ -15,15 +15,45 @@ defmodule AwsTransports.FakeAws do
   def env do
     %{
       "AWS_REGION" => @region,
-      "AWS_ACCESS_KEY_ID" => "synthetic",
-      "AWS_SECRET_ACCESS_KEY" => "synthetic",
-      "AWS_SESSION_TOKEN" => "synthetic",
       "DD_AUTH_AWS_SANDBOX" => "isolated-sandbox-only",
       "DD_AUTH_AWS_TABLE" => @table,
       "DD_AUTH_AWS_SECRET" => @secret,
       "DD_AUTH_AWS_FROM" => "sender@example.com",
       "DD_AUTH_AWS_INBOX" => @recipient
     }
+  end
+
+  # A real CredentialSource whose ECS endpoint answers with synthetic
+  # temporary credentials (session token "synthetic"), or fails.
+  def credential_source(name, result \\ :ok) do
+    {DatadeftAuth.AWS.CredentialSource,
+     name: name, source: :instance_role, ecs_relative_uri: "/synthetic", http: ecs(result)}
+  end
+
+  # Smoke seam: start the synthetic source under the smokes' fixed name.
+  def start_credentials(result \\ :ok) do
+    fn _configured_source ->
+      ExUnit.Callbacks.stop_supervised(
+        {DatadeftAuth.AWS.CredentialSource, AwsTransports.Credentials}
+      )
+
+      ExUnit.Callbacks.start_supervised(credential_source(AwsTransports.Credentials, result))
+    end
+  end
+
+  defp ecs(:fail), do: fn _, _, _, _, _ -> {:ok, 500, [], ""} end
+
+  defp ecs(:ok) do
+    fn :get, "http://169.254.170.2/synthetic", [], "", _ ->
+      expiration = DateTime.utc_now() |> DateTime.add(3_600) |> DateTime.to_iso8601()
+
+      json(200, %{
+        "AccessKeyId" => "synthetic",
+        "SecretAccessKey" => "synthetic",
+        "Token" => "synthetic",
+        "Expiration" => expiration
+      })
+    end
   end
 
   def transport(opts \\ []) do

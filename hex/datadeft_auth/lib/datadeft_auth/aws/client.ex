@@ -2,15 +2,15 @@ defmodule DatadeftAuth.AWS.Client do
   @moduledoc """
   Signed client configuration shared by the DynamoDB, SES and Secrets Manager
   adapters. Add the optional `:aws_signature` dependency to enable it.
-  A credential provider is called for each operation; the library never reads
-  environment variables, follows redirects, or rewrites ambiguous requests.
+  Credentials come only from a running `DatadeftAuth.AWS.CredentialSource`
+  (SSO profile or instance role). The client never follows redirects or
+  rewrites ambiguous requests.
   """
-  alias DatadeftAuth.AWS.{Credentials, HTTPS}
+  alias DatadeftAuth.AWS.{CredentialSource, Credentials, HTTPS}
 
   @enforce_keys [:region, :credentials, :transport, :clock]
   defstruct @enforce_keys
   @opaque t :: %__MODULE__{}
-  @type provider :: (-> {:ok, Credentials.t()} | {:error, term()})
   @type headers :: [{binary(), binary()}]
   @type transport ::
           (binary(), headers(), binary() ->
@@ -22,21 +22,21 @@ defmodule DatadeftAuth.AWS.Client do
   @signing Code.ensure_loaded?(:aws_signature)
 
   @doc """
-  Configure a standard AWS endpoint in the supplied region. The optional
-  `:transport` and `:clock` are injection points for tests or a caller-managed
-  HTTPS client. The default needs OTP inets >= 9.6.1 to disable automatic
-  retries. On older OTP pass a custom transport that enforces TLS peer/hostname
-  validation and does not retry, follow redirects or log credentials or payloads.
+  Configure a standard AWS endpoint in the supplied region, signing with the
+  credential source registered as `source`. The optional `:transport` and
+  `:clock` are injection points for tests or a caller-managed HTTPS client.
+  The default needs OTP inets >= 9.6.1 to disable automatic retries. On older
+  OTP pass a custom transport that enforces TLS peer/hostname validation and
+  does not retry, follow redirects or log credentials or payloads.
   """
-  @spec new(binary(), provider(), keyword()) :: {:ok, t()} | {:error, atom()}
-  def new(region, provider, opts \\ []) do
-    with true <- region?(region) and is_function(provider, 0) and Keyword.keyword?(opts),
+  @spec new(binary(), CredentialSource.name(), keyword()) :: {:ok, t()} | {:error, atom()}
+  def new(region, source, opts \\ []) do
+    with true <- region?(region) and CredentialSource.name?(source) and Keyword.keyword?(opts),
          {:ok, opts} <- Keyword.validate(opts, transport: nil, clock: &DateTime.utc_now/0),
          {:ok, transport} <- transport(opts[:transport]),
          clock when is_function(clock, 0) <- opts[:clock],
          true <- @signing do
-      {:ok,
-       %__MODULE__{region: region, credentials: provider, transport: transport, clock: clock}}
+      {:ok, %__MODULE__{region: region, credentials: source, transport: transport, clock: clock}}
     else
       _ -> {:error, :invalid_config}
     end
@@ -57,13 +57,13 @@ defmodule DatadeftAuth.AWS.Client do
     headers = if is_binary(target), do: [{"x-amz-target", target} | headers], else: headers
 
     with {:ok, body} <- Jason.encode(input),
-         {:ok, %Credentials{} = credentials} <- client.credentials.(),
-         %DateTime{utc_offset: 0, std_offset: 0} = now <- client.clock.(),
-         {:ok, signed} <- sign(client.region, scope, now, url, headers, body, credentials),
-         {:ok, status, response_headers, response} <- client.transport.(url, signed, body),
-         true <-
-           is_integer(status) and is_list(response_headers) and
-             is_binary(response) and byte_size(response) <= @response_cap do
+         {:ok, credentials} <- CredentialSource.fetch(client.credentials),
+         {:ok, response} <- send_signed(client, scope, url, headers, body, credentials),
+         {:ok, {status, response_headers, response}} <-
+           if(expired_token?(response),
+             do: retry_with_fresh(client, scope, url, headers, body, credentials),
+             else: {:ok, response}
+           ) do
       {:ok, status, response_headers, response}
     else
       _ -> {:error, :unavailable}
@@ -73,6 +73,47 @@ defmodule DatadeftAuth.AWS.Client do
   end
 
   def post(_, _, _, _), do: {:error, :unavailable}
+
+  defp send_signed(client, scope, url, headers, body, %Credentials{} = credentials) do
+    with %DateTime{utc_offset: 0, std_offset: 0} = now <- client.clock.(),
+         {:ok, signed} <- sign(client.region, scope, now, url, headers, body, credentials),
+         {:ok, status, response_headers, response} <- client.transport.(url, signed, body),
+         true <-
+           is_integer(status) and is_list(response_headers) and
+             is_binary(response) and byte_size(response) <= @response_cap do
+      {:ok, {status, response_headers, response}}
+    else
+      _ -> {:error, :unavailable}
+    end
+  end
+
+  # AWS checks the security token before it runs the operation, so a request
+  # rejected as expired did not execute. Refresh once and send it once more,
+  # only if the source now has different credentials.
+  defp retry_with_fresh(client, scope, url, headers, body, credentials) do
+    :ok = CredentialSource.rejected(client.credentials, credentials)
+
+    with {:ok, fresh} <- CredentialSource.fetch(client.credentials),
+         false <- fresh == credentials,
+         {:ok, response} <- send_signed(client, scope, url, headers, body, fresh),
+         false <- expired_token?(response) do
+      {:ok, response}
+    else
+      _ -> {:error, :unavailable}
+    end
+  end
+
+  defp expired_token?({status, headers, body}) when status in [400, 403] do
+    payload =
+      case decode_map(body) do
+        {:ok, payload} -> payload
+        _ -> %{}
+      end
+
+    error_code(payload, headers) in ["ExpiredTokenException", "ExpiredToken"]
+  end
+
+  defp expired_token?(_), do: false
 
   @doc false
   def decode_map(body) do
@@ -98,11 +139,7 @@ defmodule DatadeftAuth.AWS.Client do
 
   if @signing do
     defp sign(region, service, utc, url, headers, body, credentials) do
-      headers =
-        case credentials.session_token do
-          nil -> headers
-          token -> [{"x-amz-security-token", token} | headers]
-        end
+      headers = [{"x-amz-security-token", credentials.session_token} | headers]
 
       signed =
         :aws_signature.sign_v4(

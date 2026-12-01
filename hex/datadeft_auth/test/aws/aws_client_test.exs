@@ -1,8 +1,9 @@
 defmodule DatadeftAuth.AWS.ClientTest do
   use ExUnit.Case, async: true
 
-  alias DatadeftAuth.AWS.{Client, Credentials, HTTPS}
+  alias DatadeftAuth.AWS.{Client, CredentialSource, Credentials, HTTPS}
   alias DatadeftAuth.AWS.DynamoDB.SignedClient
+  alias DatadeftAuth.Test.AwsCredentials
 
   @date ~U[2026-07-09 12:00:00Z]
   @id "SyntheticAccessKey"
@@ -10,12 +11,7 @@ defmodule DatadeftAuth.AWS.ClientTest do
   @token "synthetic/session+token=="
 
   setup do
-    credentials = fn ->
-      send(self(), :credentials_requested)
-      Credentials.new(@id, @secret, @token)
-    end
-
-    %{credentials: credentials}
+    %{credentials: AwsCredentials.start(access: @id, secret: @secret, token: @token)}
   end
 
   test "DynamoDB signs the exact HTTPS JSON request including temporary credentials", ctx do
@@ -29,7 +25,6 @@ defmodule DatadeftAuth.AWS.ClientTest do
     assert {:ok, %{"Item" => %{"pk" => %{"S" => "synthetic"}}}} =
              SignedClient.request(client, "GetItem", %{"TableName" => "synthetic"})
 
-    assert_received :credentials_requested
     assert_received {:wire, "https://dynamodb.eu-central-1.amazonaws.com/", headers, body}
     assert headers["host"] == "dynamodb.eu-central-1.amazonaws.com"
     assert headers["content-type"] == "application/x-amz-json-1.0"
@@ -58,6 +53,7 @@ defmodule DatadeftAuth.AWS.ClientTest do
            {:error, {:transaction_canceled, ["Unknown"]}}},
           {400, ~s({"__type":"aws#IdempotentParameterMismatchException"}), {:error, :internal}},
           {400, ~s({"__type":"aws#ThrottlingException"}), {:error, :unavailable}},
+          {400, ~s({"__type":"aws#UnrecognizedClientException"}), {:error, :unavailable}},
           {503, ~s({"__type":"aws#ConditionalCheckFailedException"}), {:error, :unavailable}},
           {307, "redirect", {:error, :unavailable}}
         ] do
@@ -71,6 +67,41 @@ defmodule DatadeftAuth.AWS.ClientTest do
       assert_received :posted
       refute_received :posted
     end
+  end
+
+  test "an expired-token rejection refreshes once and resends once with new credentials" do
+    for {rejection, headers} <- [
+          {~s({"__type":"com.amazonaws.dynamodb.v20120810#ExpiredTokenException"}), []},
+          {"not json", [{"x-amzn-errortype", "ExpiredTokenException:http://internal"}]}
+        ] do
+      source = rotating_source()
+      Process.put(:responses, [{400, headers, rejection}, {200, [], ~s({"Item":{}})}])
+      {:ok, client} = client(source, &scripted/3)
+
+      assert {:ok, %{"Item" => %{}}} = SignedClient.request(client, "GetItem", %{})
+      assert_received {:sent, first}
+      assert_received {:sent, second}
+      refute_received {:sent, _}
+      assert first =~ "Credential=RotatingKey0/"
+      assert second =~ "Credential=RotatingKey1/"
+    end
+  end
+
+  test "a second expired-token rejection, or unchanged credentials, is not retried again" do
+    expired = ~s({"__type":"ExpiredTokenException"})
+    Process.put(:responses, [{400, [], expired}, {400, [], expired}, {200, [], "{}"}])
+    {:ok, client} = client(rotating_source(), &scripted/3)
+    assert {:error, :unavailable} = SignedClient.request(client, "GetItem", %{})
+    assert_received {:sent, _}
+    assert_received {:sent, _}
+    refute_received {:sent, _}
+
+    # The source keeps answering with the same credentials: no resend at all.
+    Process.put(:responses, [{400, [], expired}, {200, [], "{}"}])
+    {:ok, client} = client(AwsCredentials.start(), &scripted/3)
+    assert {:error, :unavailable} = SignedClient.request(client, "GetItem", %{})
+    assert_received {:sent, _}
+    refute_received {:sent, _}
   end
 
   test "default HTTPS refuses OTP releases whose HTTP client cannot disable POST replay", ctx do
@@ -93,20 +124,59 @@ defmodule DatadeftAuth.AWS.ClientTest do
     assert result == expected
   end
 
-  test "bad providers fail closed and never attempt transport; input is a fixed API", ctx do
+  test "only a credential source name is accepted; a missing source fails closed", ctx do
     transporter = fn _, _, _ -> flunk("must not send") end
-    {:ok, client} = client(fn -> raise "secret provider raised" end, transporter)
+    {:ok, client} = client(:no_such_credential_source, transporter)
     assert SignedClient.request(client, "GetItem", %{}) == {:error, :unavailable}
 
     {:ok, client} = client(ctx.credentials, transporter)
     assert SignedClient.request(client, "Unrecognized", %{}) == {:error, :internal}
 
     assert {:error, :invalid_config} = Client.new("eu-central-1/redirect", ctx.credentials)
-    assert {:error, :invalid_credentials} = Credentials.new("test\n", @secret)
+
+    for not_a_source <- [nil, true, "MyApp.Credentials", fn -> :keys end, {:keys, "a", "b"}] do
+      assert {:error, :invalid_config} = Client.new("eu-central-1", not_a_source)
+    end
+
+    assert {:error, :invalid_credentials} = Credentials.new("test\n", @secret, @token)
     assert {:error, :invalid_credentials} = Credentials.new(@id, @secret, "\r\n")
+    assert {:error, :invalid_credentials} = Credentials.new(@id, @secret, nil)
   end
 
   defp client(credentials, transport) do
     Client.new("eu-central-1", credentials, clock: fn -> @date end, transport: transport)
+  end
+
+  # Each refresh answers with the next key: RotatingKey0, RotatingKey1, ...
+  defp rotating_source do
+    {:ok, counter} = Agent.start_link(fn -> 0 end)
+    name = :"rotating_#{System.unique_integer([:positive])}"
+
+    http = fn :get, "http://169.254.170.2/synthetic", [], "", _ ->
+      n = Agent.get_and_update(counter, &{&1, &1 + 1})
+      expiration = DateTime.utc_now() |> DateTime.add(3_600) |> DateTime.to_iso8601()
+
+      {:ok, 200, [],
+       Jason.encode!(%{
+         "AccessKeyId" => "RotatingKey#{n}",
+         "SecretAccessKey" => "synthetic",
+         "Token" => "synthetic-token-#{n}",
+         "Expiration" => expiration
+       })}
+    end
+
+    start_supervised!(
+      {CredentialSource,
+       name: name, source: :instance_role, ecs_relative_uri: "/synthetic", http: http}
+    )
+
+    name
+  end
+
+  defp scripted(_url, headers, _body) do
+    send(self(), {:sent, Map.new(headers)["authorization"]})
+    [{status, response_headers, body} | rest] = Process.get(:responses)
+    Process.put(:responses, rest)
+    {:ok, status, response_headers, body}
   end
 end

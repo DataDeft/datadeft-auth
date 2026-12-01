@@ -2,7 +2,7 @@ defmodule AwsTransports.TransportTest do
   use ExUnit.Case, async: false
 
   alias AwsTransports.{TLSFixture, Transport}
-  alias DatadeftAuth.AWS.{Credentials, HTTPS}
+  alias DatadeftAuth.AWS.HTTPS
 
   @headers [{"content-type", "application/json"}]
 
@@ -10,7 +10,13 @@ defmodule AwsTransports.TransportTest do
     {port, certs, close} = TLSFixture.start(self())
     on_exit(close)
     start_supervised!(Transport.finch_child(TestFinch, certs))
-    assert {:ok, _} = Transport.client({:finch, TestFinch}, "eu-central-1", &credentials/0)
+
+    assert {:ok, _} =
+             Transport.client(
+               {:finch, TestFinch},
+               "eu-central-1",
+               AwsTransports.UnusedCredentials
+             )
 
     post = &Transport.finch_post(TestFinch, url(port, &1), @headers, "{}")
     first = assert_connection_and_no_replay(post, true)
@@ -30,13 +36,13 @@ defmodule AwsTransports.TransportTest do
       {port, certs, close} = TLSFixture.start(self())
       on_exit(close)
       install_test_ca(certs)
-      assert {:ok, _} = Transport.client(:httpc, "eu-central-1", &credentials/0)
+      assert {:ok, _} = Transport.client(:httpc, "eu-central-1", AwsTransports.UnusedCredentials)
       assert_connection_and_no_replay(&HTTPS.post(url(port, &1), @headers, "{}"), false)
       assert {:error, :unavailable} = HTTPS.post(ip_url(port), @headers, "{}")
       refute_received {:received_post, "/hostname-mismatch", _}
     else
       assert {:error, :invalid_config} =
-               Transport.client(:httpc, "eu-central-1", &credentials/0)
+               Transport.client(:httpc, "eu-central-1", AwsTransports.UnusedCredentials)
     end
   end
 
@@ -71,7 +77,6 @@ defmodule AwsTransports.TransportTest do
     :ok = :public_key.cacerts_load(String.to_charlist(path))
   end
 
-  defp credentials, do: Credentials.new("synthetic", "synthetic", "synthetic")
   defp url(port, path), do: "https://localhost:#{port}#{path}"
   defp ip_url(port), do: "https://127.0.0.1:#{port}/hostname-mismatch"
 end

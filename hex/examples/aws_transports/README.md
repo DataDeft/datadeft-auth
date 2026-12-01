@@ -13,17 +13,19 @@ that chooses only `httpc` need not add Finch.
 
 ## Wire it into an application
 
-Put `AwsTransports.Transport.finch_child(MyApp.AwsFinch)` in your application's
-supervision tree. Then load the stack once at setup, not once per request:
+Put a credential source and `AwsTransports.Transport.finch_child(MyApp.AwsFinch)`
+in your application's supervision tree. Then load the stack once at setup, not
+once per request:
 
 ```elixir
 alias AwsTransports.{Stack, Transport}
 
-# provider is the app's zero-argument function returning refreshed role
-# credentials, including the session token. renderer is the app's SES renderer.
-{:ok, client} = Transport.client({:finch, MyApp.AwsFinch}, region, provider)
+# In the supervision tree, before the stack's users:
+#   {DatadeftAuth.AWS.CredentialSource, name: MyApp.AwsCredentials, source: :instance_role}
+# renderer is the app's SES renderer.
+{:ok, client} = Transport.client({:finch, MyApp.AwsFinch}, region, MyApp.AwsCredentials)
 # For the built-in transport instead:
-# {:ok, client} = Transport.client(:httpc, region, provider)
+# {:ok, client} = Transport.client(:httpc, region, MyApp.AwsCredentials)
 
 {:ok, stack} = Stack.load(client, secret_name, table_name, sender, renderer)
 {:ok, request_service} = Stack.magic_link_request(stack, {terms_version, privacy_version})
@@ -64,28 +66,31 @@ checks that the built-in client refuses configuration.
 
 Follow the [maintainer sandbox runbook](../../../spec/compatibility/LIVE-AWS.md)
 for the disposable table, secret, verified sender, controlled inbox, and
-temporary session credentials. This smoke allows the same secret to have no
-`AWSPREVIOUS`; it does not replace the runbook's rotation smoke
-(`mise run aws-acceptance`), which lives here too. Both commands share
-`AwsTransports.Sandbox` for the sandbox acknowledgement, resource-name
-prefix, session-token-only credentials and step reporting, and keep their own
-checks. `mix test` covers both without AWS.
+sandbox role. This smoke allows the same secret to have no `AWSPREVIOUS`; it
+does not replace the runbook's rotation smoke (`mise run aws-acceptance`),
+which lives here too. Both commands share `AwsTransports.Sandbox` for the
+sandbox acknowledgement, resource-name prefix, credential choice and step
+reporting, and keep their own checks. `mix test` covers both without AWS.
+
+Credentials come from a `DatadeftAuth.AWS.CredentialSource`, never from keys or
+`AWS_*` variables: `--sso-profile NAME` on a laptop (an IAM Identity Center
+profile with an active sign-in), or `--instance-role` on ECS or EC2.
 
 ```sh
-mise run smoke -- httpc --preflight
-mise run smoke -- finch --preflight
+mise run smoke -- httpc --preflight --sso-profile sandbox
+mise run smoke -- finch --preflight --instance-role
 # Run a mode only from an acknowledged isolated sandbox:
-mise run smoke -- finch --live
+mise run smoke -- finch --live --instance-role
 # Or run the identical operations with the built-in transport:
-mise run smoke -- httpc --live
+mise run smoke -- httpc --live --sso-profile sandbox
 ```
 
-The preflight does not call AWS. The live smoke issues real writes and submits
-one message per invocation. Check the matching subject in the controlled inbox:
-SES acceptance alone is not delivery. If the send fails ambiguously, check for
-that run before deciding to retry. The CLI uses the harness's temporary
-environment credentials; an ECS application should inject its own refreshable
-provider backed by the ECS **task IAM role**.
+The preflight does not call AWS and does not start the credential source. The
+live smoke first waits for temporary credentials, then issues real writes and
+submits one message per invocation. Check the matching subject in the
+controlled inbox: SES acceptance alone is not delivery. If the send fails
+ambiguously, check for that run before deciding to retry. On ECS,
+`--instance-role` uses the task role, the same path the application uses.
 
 ## Connection reuse on ECS
 

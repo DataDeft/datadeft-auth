@@ -1,7 +1,7 @@
 defmodule DatadeftAuth.AWS.SecretsManagerTest do
   use ExUnit.Case, async: true
 
-  alias DatadeftAuth.AWS.{AuthSecrets, Client, Credentials, SecretsManager}
+  alias DatadeftAuth.AWS.{AuthSecrets, Client, SecretsManager}
   alias DatadeftAuth.PoW.ProofCookie
   alias DatadeftAuth.Token.Keyring
 
@@ -152,7 +152,7 @@ defmodule DatadeftAuth.AWS.SecretsManagerTest do
     end
 
     {:ok, client} =
-      Client.new("eu-central-1", fn -> Credentials.new("Synthetic", "synthetic") end,
+      Client.new("eu-central-1", DatadeftAuth.Test.AwsCredentials.start(),
         transport: transport,
         clock: fn -> ~U[2026-07-09 12:00:00Z] end
       )

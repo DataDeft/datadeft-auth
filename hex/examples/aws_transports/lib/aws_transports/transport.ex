@@ -23,10 +23,11 @@ defmodule AwsTransports.Transport do
      }}
   end
 
-  def client(:httpc, region, provider), do: Client.new(region, provider)
+  # `credentials` names the app's running DatadeftAuth.AWS.CredentialSource.
+  def client(:httpc, region, credentials), do: Client.new(region, credentials)
 
-  def client({:finch, name}, region, provider) do
-    Client.new(region, provider, transport: &finch_post(name, &1, &2, &3))
+  def client({:finch, name}, region, credentials) do
+    Client.new(region, credentials, transport: &finch_post(name, &1, &2, &3))
   end
 
   # Keep the URL, signed headers and body intact. Do not follow redirects,

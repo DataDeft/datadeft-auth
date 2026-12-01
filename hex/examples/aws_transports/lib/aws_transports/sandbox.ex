@@ -4,24 +4,25 @@ defmodule AwsTransports.Sandbox do
   # Setup shared by the maintainer-only AWS smokes. Each smoke keeps its own
   # checks; this module only guards the sandbox and reports steps.
 
-  alias DatadeftAuth.AWS.{Credentials, SES}
+  alias DatadeftAuth.AWS.{CredentialSource, SES}
   alias DatadeftAuth.MagicLink.Core.{Email, Token}
   alias DatadeftAuth.MagicLink.Service.Mail
 
   @acknowledgement "isolated-sandbox-only"
   @resource_prefix ~r/\Add-auth-acceptance-[A-Za-z0-9_-]{1,64}\z/
+  @credentials AwsTransports.Credentials
 
-  # Validate the settings from an environment map such as System.get_env().
-  # The client calls the provider on every AWS request, so credentials are
-  # validated once here and the provider returns that struct. They stay out of
-  # application config.
-  def config(env) when is_map(env) do
+  # Validate the settings from an environment map such as System.get_env() and
+  # the credential arguments. Credentials come only from a CredentialSource:
+  # `--sso-profile NAME` on a laptop or `--instance-role` on ECS/EC2. The
+  # source starts with --live, so preflight makes no AWS request.
+  def config(env, credential_args) when is_map(env) do
     table = Map.get(env, "DD_AUTH_AWS_TABLE", "")
     secret = Map.get(env, "DD_AUTH_AWS_SECRET", "")
 
     with @acknowledgement <- env["DD_AUTH_AWS_SANDBOX"],
          true <- Regex.match?(@resource_prefix, table) and Regex.match?(@resource_prefix, secret),
-         {:ok, credentials} <- credentials(env),
+         {:ok, source} <- credential_source(credential_args),
          {:ok, sender} <- Email.normalize(Map.get(env, "DD_AUTH_AWS_FROM", "")),
          {:ok, inbox} <- Email.normalize(Map.get(env, "DD_AUTH_AWS_INBOX", "")) do
       {:ok,
@@ -31,22 +32,33 @@ defmodule AwsTransports.Sandbox do
          secret: secret,
          sender: Email.value(sender),
          inbox: inbox,
-         credentials: fn -> {:ok, credentials} end
+         source: source,
+         credentials: @credentials
        }}
     else
       _ -> {:error, :configuration}
     end
   end
 
-  # Require an STS session token: an empty token is invalid, so there is no
-  # fallback to long-lived keys.
-  defp credentials(env) do
-    Credentials.new(
-      env["AWS_ACCESS_KEY_ID"],
-      env["AWS_SECRET_ACCESS_KEY"],
-      Map.get(env, "AWS_SESSION_TOKEN", "")
-    )
+  defp credential_source(["--instance-role"]), do: {:ok, :instance_role}
+
+  defp credential_source(["--sso-profile", name]) when is_binary(name) and name != "",
+    do: {:ok, {:sso_profile, name}}
+
+  defp credential_source(_), do: {:error, :configuration}
+
+  # Start the source and wait for its first credentials. The `:credentials`
+  # seam replaces the source start in tests.
+  def start_credentials(config, seams) do
+    start = Keyword.get(seams, :credentials, &start_source/1)
+
+    with {:ok, _} <- start.(config.source),
+         {:ok, _} <- CredentialSource.fetch(config.credentials) do
+      :ok
+    end
   end
+
+  defp start_source(source), do: CredentialSource.start_link(name: @credentials, source: source)
 
   def run_id, do: Base.encode16(:crypto.strong_rand_bytes(8), case: :lower)
 

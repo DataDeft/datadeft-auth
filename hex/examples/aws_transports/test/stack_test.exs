@@ -2,7 +2,7 @@ defmodule AwsTransports.StackTest do
   use ExUnit.Case, async: true
 
   alias AwsTransports.{FakeAws, Sandbox, Stack}
-  alias DatadeftAuth.AWS.{Client, Credentials, SES}
+  alias DatadeftAuth.AWS.{Client, SES}
   alias DatadeftAuth.MagicLink.Core.Email
 
   @table "dd-auth-acceptance-table"
@@ -64,11 +64,9 @@ defmodule AwsTransports.StackTest do
   end
 
   defp client(transport) do
-    {:ok, client} =
-      Client.new("eu-central-1", fn -> Credentials.new("synthetic", "synthetic", "synthetic") end,
-        transport: transport
-      )
-
+    name = :"stack_credentials_#{System.unique_integer([:positive])}"
+    start_supervised!(FakeAws.credential_source(name))
+    {:ok, client} = Client.new("eu-central-1", name, transport: transport)
     client
   end
 

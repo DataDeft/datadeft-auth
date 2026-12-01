@@ -2,8 +2,8 @@ defmodule AwsTransports.RotationSmoke do
   @moduledoc false
 
   # Live key-rotation acceptance (spec/compatibility/LIVE-AWS.md). It uses the
-  # package's built-in HTTPS client without a transport override; `client` is
-  # a test seam only.
+  # package's built-in HTTPS client without a transport override. The `:client`
+  # and `:credentials` seams are for tests only.
 
   alias AwsTransports.Sandbox
   alias DatadeftAuth.AWS.{AuthSecrets, Client, DynamoDB, SecretsManager, SES, StorageKey}
@@ -12,32 +12,39 @@ defmodule AwsTransports.RotationSmoke do
 
   @session_ages {86_400, 2_592_000}
 
-  def run(args, env, client \\ &Client.new/2)
+  def run(args, env, seams \\ [])
 
-  def run([flag], env, client) when flag in ["--preflight", "--live"] do
+  def run([flag | credential_args], env, seams) when flag in ["--preflight", "--live"] do
+    client = Keyword.get(seams, :client, &Client.new/2)
+
     with {:ok, config} <-
            Sandbox.step("validate sandbox configuration and built-in HTTPS", fn ->
-             configure(env, client)
+             configure(env, credential_args, client)
            end) do
-      if flag == "--live", do: live(config), else: Sandbox.preflight()
+      if flag == "--live", do: live(config, seams), else: Sandbox.preflight()
     end
   end
 
-  def run(_, _, _), do: Sandbox.fail("expected --preflight or --live")
+  def run(_, _, _),
+    do: Sandbox.fail("expected --preflight or --live, then --sso-profile NAME or --instance-role")
 
-  defp configure(env, client) do
-    with {:ok, config} <- Sandbox.config(env),
+  defp configure(env, credential_args, client) do
+    with {:ok, config} <- Sandbox.config(env, credential_args),
          {:ok, aws} <- client.(config.region, config.credentials) do
       {:ok, Map.put(config, :client, aws)}
     end
   end
 
-  defp live(config) do
+  defp live(config, seams) do
     run_id = Sandbox.run_id()
     subject = "Datadeft auth sandbox smoke " <> run_id
     IO.puts("Acceptance run: " <> run_id)
 
-    with {:ok, {old, rotated}} <-
+    with {:ok, _} <-
+           Sandbox.step("temporary credentials from the configured source", fn ->
+             Sandbox.start_credentials(config, seams)
+           end),
+         {:ok, {old, rotated}} <-
            Sandbox.step(
              "Secrets Manager AWSCURRENT and AWSPREVIOUS over signed regional HTTPS",
              fn ->
