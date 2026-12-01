@@ -29,7 +29,8 @@ Axum crates re-export the types that you need. Commit your lockfiles. The
 crates are on crates.io and the client is on npm, so you need no git
 credentials and no vendored TypeScript.
 
-To upgrade an existing app, see [Upgrading from 0.6](#upgrading-from-06) and
+To upgrade an existing app, see [Upgrading from 0.7](#upgrading-from-07),
+[Upgrading from 0.6](#upgrading-from-06) and
 [Upgrading from 0.4](#upgrading-from-04).
 
 ## What you provide
@@ -375,6 +376,33 @@ particular, make sure that:
   logout, and post-revocation visibility.
 - A production-like probe confirms that logs contain no token material.
 - The consuming application tests pass.
+
+## Upgrading from 0.7
+
+0.8.0 is a breaking release. Token, cookie and storage formats and secret
+documents are unchanged from Rust 0.7, so existing Rust 0.7 tables, links and
+sessions keep working. Rust and Elixir 0.8 services can share one table and one
+set of keys.
+
+- **Elixir:** the Hex package is a native Elixir implementation. The Port-based
+  `DatadeftAuth` process and its Rust executable are gone, and the API is new.
+  Follow [the Port cutover guide](../hex/datadeft_auth/PORT-CUTOVER.md).
+- **Logout is idempotent.** `revoke_session` returns `Ok` when the repository
+  reports `DependencyError::ConditionalWriteFailed`. A logout that loses a race
+  with another logout or an admin revoke now clears its cookie instead of
+  getting the 503. A custom `SessionRepository::revoke_session` must return
+  `ConditionalWriteFailed` only when the session is missing or already
+  revoked, and another variant for every other failure.
+- **AWS failed conditions:** `datadeft-magic-link-aws` reports a failed
+  condition only for the SDK's typed `ConditionalCheckFailed` exception or that
+  exact error code. Every other DynamoDB, SES and Secrets Manager failure is
+  `DependencyUnavailable`. An admin transaction is a failed condition only
+  when the update's condition failed and the audit put reported no error; every
+  other cancellation is retryable.
+- **Lookup-key rotation:** confirmation also verifies a flow's account binding
+  under `previous_lookup_hmac_key`, so a flow started before a lookup-key roll
+  can still confirm. Keep the previous key until the links and flows minted
+  with it have expired.
 
 ## Upgrading from 0.6
 
