@@ -269,8 +269,6 @@ if Code.ensure_loaded?(Plug.Conn) do
     # The renderer is app code; its failure must not become a 500.
     defp render_page(render, account, confirmation) do
       {:ok, IO.iodata_to_binary(render.(account, confirmation))}
-    rescue
-      _ -> :error
     catch
       _, _ -> :error
     end

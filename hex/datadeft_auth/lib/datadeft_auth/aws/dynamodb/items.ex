@@ -16,6 +16,25 @@ defmodule DatadeftAuth.AWS.DynamoDB.Items do
     end
   end
 
+  # Items.request/3 drops cancellation reasons, so transactions pass them
+  # through for the caller to classify. Each action names its own table.
+  def transact(store, input) do
+    {module, state} = store.client
+
+    case module.request(state, "TransactWriteItems", input) do
+      {:ok, output} when is_map(output) -> :ok
+      {:error, {:transaction_canceled, _}} = canceled -> canceled
+      {:error, :unavailable} -> {:error, :unavailable}
+      _ -> {:error, :internal}
+    end
+  end
+
+  def action(store, kind, fields), do: %{kind => Map.put(fields, "TableName", store.table)}
+
+  def put_new(store, item),
+    do:
+      action(store, "Put", %{"Item" => item, "ConditionExpression" => "attribute_not_exists(pk)"})
+
   def string(value), do: %{"S" => value}
   def number(value), do: %{"N" => Integer.to_string(value)}
   def u64?(value), do: is_integer(value) and value >= 0 and value <= @u64_max

@@ -30,8 +30,9 @@ the owner's instruction to complete all remaining parity features in draft #45.
 Add `{:aws_signature, "~> 0.4.3"}` to the application's dependencies.
 Use the AWS region and a zero-argument provider returning
 `DatadeftAuth.AWS.Credentials.new/3`. On ECS, use the task IAM role and
-refresh its temporary credentials, including the session token. The app owns
-this refresh. Never log credential values, raw Finch telemetry metadata, or
+refresh its temporary credentials, including the session token. The client
+calls the provider on every AWS request, so return a cached struct and refresh
+it before it expires; the app owns this refresh. Never log credential values, raw Finch telemetry metadata, or
 wire traffic.
 
 ### Keep-alive with Finch

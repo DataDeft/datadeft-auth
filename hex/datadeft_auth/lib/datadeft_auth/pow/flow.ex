@@ -117,8 +117,6 @@ defmodule DatadeftAuth.PoW.Flow do
     else
       _ -> {:error, :internal}
     end
-  rescue
-    _ -> {:error, :internal}
   catch
     _, _ -> {:error, :internal}
   end
@@ -131,8 +129,6 @@ defmodule DatadeftAuth.PoW.Flow do
       {:ok, :exhausted} -> {:error, :budget_exhausted}
       _ -> {:error, :unavailable}
     end
-  rescue
-    _ -> {:error, :unavailable}
   catch
     _, _ -> {:error, :unavailable}
   end

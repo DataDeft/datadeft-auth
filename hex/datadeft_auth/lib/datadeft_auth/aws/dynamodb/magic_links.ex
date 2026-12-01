@@ -1,6 +1,6 @@
 defmodule DatadeftAuth.AWS.DynamoDB.MagicLinks do
   @moduledoc false
-  alias DatadeftAuth.AWS.DynamoDB.{Items, Rotation}
+  alias DatadeftAuth.AWS.DynamoDB.{Items, Keys, Rotation}
   alias DatadeftAuth.MagicLink.Core.{Email, Lookup}
   alias DatadeftAuth.MagicLink.Service.Challenge
 
@@ -36,11 +36,7 @@ defmodule DatadeftAuth.AWS.DynamoDB.MagicLinks do
 
   def key(%Lookup{kind: :selector, bytes: bytes} = lookup)
       when is_binary(bytes) and byte_size(bytes) == 32 do
-    {:ok,
-     %{
-       "pk" => Items.string("ML#" <> Lookup.storage_value(lookup)),
-       "sk" => Items.string("CHALLENGE")
-     }}
+    {:ok, Keys.attributes("ML#" <> Lookup.storage_value(lookup), "CHALLENGE")}
   end
 
   def key(_), do: {:error, :invalid_input}

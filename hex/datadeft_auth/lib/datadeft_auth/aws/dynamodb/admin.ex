@@ -158,28 +158,15 @@ defmodule DatadeftAuth.AWS.DynamoDB.Admin do
   defp profile_update(_, _), do: {:error, :internal}
 
   defp transact(store, event, update) do
-    audit = %{
-      "Item" => event_item(event),
-      "ConditionExpression" => "attribute_not_exists(pk)",
-      "TableName" => store.table
-    }
-
     input = %{
       "ClientRequestToken" => event.id,
       "TransactItems" => [
-        %{"Update" => Map.put(update, "TableName", store.table)},
-        %{"Put" => audit}
+        Items.action(store, "Update", update),
+        Items.put_new(store, event_item(event))
       ]
     }
 
-    # Items.request drops cancellation reasons, so the transaction calls the
-    # client directly; each item already names its table.
-    {module, state} = store.client
-
-    case module.request(state, "TransactWriteItems", input) do
-      {:ok, output} when is_map(output) ->
-        :ok
-
+    case Items.transact(store, input) do
       {:error, {:transaction_canceled, ["ConditionalCheckFailed", audit]}}
       when audit in [nil, "None"] ->
         {:error, :conditional_write_failed}
@@ -187,11 +174,8 @@ defmodule DatadeftAuth.AWS.DynamoDB.Admin do
       {:error, {:transaction_canceled, _}} ->
         {:error, :unavailable}
 
-      {:error, :unavailable} ->
-        {:error, :unavailable}
-
-      _ ->
-        {:error, :internal}
+      result ->
+        result
     end
   end
 
@@ -227,7 +211,8 @@ defmodule DatadeftAuth.AWS.DynamoDB.Admin do
         key when is_nil(key) or key == %{} ->
           {:ok, Enum.reverse(acc)}
 
-        %{"pk" => %{"S" => ^pk}, "sk" => %{"S" => "SESSION#" <> _}} = key when key != start ->
+        %{"pk" => %{"S" => ^pk}, "sk" => %{"S" => @session_prefix <> _}} = key
+        when key != start ->
           list_sessions(store, id, key, acc)
 
         _ ->
@@ -322,7 +307,7 @@ defmodule DatadeftAuth.AWS.DynamoDB.Admin do
   defp parse_session(item) do
     with {:ok, raw} <- Items.required_string(item, "user_id"),
          {:ok, id} <- UserId.parse(raw),
-         {:ok, "SESSION#" <> handle} <- Items.required_string(item, "pk"),
+         {:ok, @session_prefix <> handle} <- Items.required_string(item, "pk"),
          {:ok, handle} <- handle(handle) do
       session(item, id, handle)
     else
@@ -391,7 +376,7 @@ defmodule DatadeftAuth.AWS.DynamoDB.Admin do
 
   defp collect_sessions(_, _, _, _), do: {:error, :internal}
 
-  defp fetch_index_session(store, id, %{"sk" => %{"S" => "SESSION#" <> suffix}}) do
+  defp fetch_index_session(store, id, %{"sk" => %{"S" => @session_prefix <> suffix}}) do
     with [_time, raw] <- :binary.split(suffix, "#"),
          {:ok, handle} <- handle(raw) do
       case Rotation.get(store, Keys.session(handle)) do

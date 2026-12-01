@@ -8,6 +8,7 @@ defmodule DatadeftAuth.AWS.DynamoDB.Keys do
   @u64_max 18_446_744_073_709_551_615
   @rate_key ~r/\A[A-Za-z0-9:_-]+\z/
   @lifetime_domain "magic-link-aws-lifetime-counter-v1"
+  @session "SESSION#"
 
   @spec user_email(StorageKey.t(), Email.t()) :: {:ok, map()} | {:error, atom()}
   def user_email(key, %Email{} = email) do
@@ -28,7 +29,11 @@ defmodule DatadeftAuth.AWS.DynamoDB.Keys do
 
   def session_hmac(_, _), do: {:error, :invalid_input}
 
-  def session(hmac), do: attributes("SESSION#" <> hmac, "SESSION")
+  def session(hmac), do: attributes(@session <> hmac, "SESSION")
+
+  # Per-user index row; DynamoDB.Admin lists sessions by this sk prefix.
+  def session_index(%UserId{} = user, created_at, hmac),
+    do: attributes("USER#" <> UserId.value(user), @session <> "#{created_at}#" <> hmac)
 
   @spec rate(StorageKey.t(), String.t(), non_neg_integer(), non_neg_integer()) ::
           {:ok, map()} | {:error, atom()}
@@ -62,5 +67,5 @@ defmodule DatadeftAuth.AWS.DynamoDB.Keys do
     is_binary(value) and byte_size(value) in 1..256 and Regex.match?(@rate_key, value)
   end
 
-  defp attributes(pk, sk), do: %{"pk" => %{"S" => pk}, "sk" => %{"S" => sk}}
+  def attributes(pk, sk), do: %{"pk" => %{"S" => pk}, "sk" => %{"S" => sk}}
 end

@@ -68,8 +68,6 @@ defmodule DatadeftAuth.AWS.Client do
     else
       _ -> {:error, :unavailable}
     end
-  rescue
-    _ -> {:error, :unavailable}
   catch
     _, _ -> {:error, :unavailable}
   end

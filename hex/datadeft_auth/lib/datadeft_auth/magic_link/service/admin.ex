@@ -293,9 +293,10 @@ defmodule DatadeftAuth.MagicLink.Service.Admin do
   end
 
   defp event_id do
-    {:ok, "evt-" <> Base.encode16(:crypto.strong_rand_bytes(16), case: :lower)}
-  rescue
-    _ -> {:error, :unavailable}
+    case Dependency.entropy(16) do
+      {:ok, bytes} -> {:ok, "evt-" <> Base.encode16(bytes, case: :lower)}
+      _ -> {:error, :unavailable}
+    end
   end
 
   # Admin reports a raising clock or repository as unavailable.

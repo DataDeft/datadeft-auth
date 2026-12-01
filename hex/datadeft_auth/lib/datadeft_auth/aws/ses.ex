@@ -51,8 +51,6 @@ defmodule DatadeftAuth.AWS.SES do
       {:error, :unavailable} -> {:error, :unavailable}
       _ -> {:error, :internal}
     end
-  rescue
-    _ -> {:error, :internal}
   catch
     _, _ -> {:error, :internal}
   end

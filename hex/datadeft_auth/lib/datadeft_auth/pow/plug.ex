@@ -18,7 +18,7 @@ if Code.ensure_loaded?(Plug.Conn) do
     @enforce_keys [
       :origin,
       :secret,
-      :previous_secret,
+      :verification,
       :policy,
       :keyring,
       :budget,
@@ -58,26 +58,27 @@ if Code.ensure_loaded?(Plug.Conn) do
         when is_atom(module) do
       with true <- Keyword.keyword?(opts),
            {:ok, opts} <- Keyword.validate(opts, defaults()),
-           previous <- opts[:previous_secret],
+           previous = opts[:previous_secret],
            true <- is_nil(previous) or is_struct(previous, Secret),
            local when is_boolean(local) <- opts[:insecure_local],
            true <- Origin.valid?(origin, local),
            true <- Code.ensure_loaded?(module) and function_exported?(module, :spend, 5),
            {:ok, name, attributes} <- Cookie.validate(opts, local),
-           %{clock: clock, entropy: entropy, classify: classify} = io <- Map.new(opts),
+           %{clock: clock, entropy: entropy, classify: classify} <- Map.new(opts),
            true <- is_function(clock, 0) and is_function(entropy, 0) and is_function(classify, 1),
            {:ok, _} <- timestamp(clock) do
         {:ok,
          %__MODULE__{
            origin: origin,
            secret: secret,
-           previous_secret: previous,
+           # Verify under both secrets during rotation; mint only with the active one.
+           verification: if(is_nil(previous), do: secret, else: {secret, previous}),
            policy: policy,
            keyring: ring,
            budget: budget,
            name: name,
            attributes: attributes,
-           io: Map.take(io, [:clock, :entropy, :classify])
+           io: %{clock: clock, entropy: entropy, classify: classify}
          }}
       else
         _ -> {:error, :invalid_config}
@@ -110,7 +111,7 @@ if Code.ensure_loaded?(Plug.Conn) do
         with {:ok, now} <- timestamp(config.io.clock),
              {:ok, minted} <-
                Flow.verify(
-                 verification_secret(config),
+                 config.verification,
                  config.policy,
                  config.keyring,
                  fields,
@@ -206,8 +207,6 @@ if Code.ensure_loaded?(Plug.Conn) do
         now when is_integer(now) and now in 0..@u64_max -> {:ok, now}
         _ -> {:error, :internal}
       end
-    rescue
-      _ -> {:error, :internal}
     catch
       _, _ -> {:error, :internal}
     end
@@ -217,16 +216,9 @@ if Code.ensure_loaded?(Plug.Conn) do
         <<_::128>> = value -> {:ok, value}
         _ -> {:error, :internal}
       end
-    rescue
-      _ -> {:error, :internal}
     catch
       _, _ -> {:error, :internal}
     end
-
-    defp verification_secret(%__MODULE__{secret: secret, previous_secret: nil}), do: secret
-
-    defp verification_secret(%__MODULE__{secret: active, previous_secret: previous}),
-      do: {active, previous}
 
     defp defaults do
       [

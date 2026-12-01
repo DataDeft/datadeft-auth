@@ -37,8 +37,6 @@ defmodule DatadeftAuth.MagicLink.Service.Dependency do
   # still kill the request process later, so adapters must not leave one.
   defp invoke(callback, exception_reason) do
     callback.()
-  rescue
-    _ -> {:error, exception_reason}
   catch
     _, _ -> {:error, exception_reason}
   end

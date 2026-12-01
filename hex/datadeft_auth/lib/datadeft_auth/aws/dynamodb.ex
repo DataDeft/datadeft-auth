@@ -15,6 +15,7 @@ defmodule DatadeftAuth.AWS.DynamoDB do
 
   alias DatadeftAuth.AWS.DynamoDB.{Items, Keys}
   alias DatadeftAuth.AWS.StorageKey
+  alias DatadeftAuth.MagicLink.Service.Dependency
   alias DatadeftAuth.PoW.ProofBudget
 
   @enforce_keys [:table, :storage_key, :client, :cleanup_grace_secs]
@@ -41,7 +42,7 @@ defmodule DatadeftAuth.AWS.DynamoDB do
       when is_binary(table) and byte_size(table) in 3..255 and is_atom(module) and
              is_integer(grace) and grace >= 0 and grace <= @u64_max do
     if Regex.match?(@table_name, table) and StorageKey.valid?(key) and
-         Code.ensure_loaded?(module) and function_exported?(module, :request, 3) do
+         Dependency.implements?(client, request: 3) do
       {:ok,
        %__MODULE__{table: table, storage_key: key, client: client, cleanup_grace_secs: grace}}
     else

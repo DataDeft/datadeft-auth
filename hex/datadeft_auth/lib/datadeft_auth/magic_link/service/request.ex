@@ -136,9 +136,9 @@ defmodule DatadeftAuth.MagicLink.Service.Request do
           :ok ->
             {:ok, :sent}
 
-          {:error, reason}
-          when reason in [:unavailable, :rate_limited, :conditional_write_failed] ->
-            {:error, :outbox_unavailable}
+          {:error, reason} ->
+            with {:error, :unavailable} <- Dependency.error(reason),
+                 do: {:error, :outbox_unavailable}
 
           _ ->
             {:error, :internal}

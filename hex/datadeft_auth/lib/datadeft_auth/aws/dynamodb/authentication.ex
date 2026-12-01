@@ -16,13 +16,9 @@ defmodule DatadeftAuth.AWS.DynamoDB.Authentication do
 
   def commit(store, command) do
     with {:ok, request} <- build(store, command) do
-      {module, state} = store.client
-
-      case module.request(state, "TransactWriteItems", request) do
-        {:ok, output} when is_map(output) -> :ok
+      case Items.transact(store, request) do
         {:error, {:transaction_canceled, codes}} -> {:error, cancellation(codes)}
-        {:error, :unavailable} -> {:error, :unavailable}
-        _ -> {:error, :internal}
+        result -> result
       end
     end
   end
@@ -44,7 +40,7 @@ defmodule DatadeftAuth.AWS.DynamoDB.Authentication do
          {:ok, hmac} <- Keys.session_hmac(store.storage_key, session),
          {:ok, user_actions} <- user_actions(store, command, branch, user) do
       challenge =
-        action("Update", store, %{
+        Items.action(store, "Update", %{
           "Key" => challenge_key,
           "UpdateExpression" => "SET consumed_at_unix = :now",
           "ConditionExpression" => @challenge_condition,
@@ -72,10 +68,7 @@ defmodule DatadeftAuth.AWS.DynamoDB.Authentication do
 
       index_item =
         Map.merge(
-          key(
-            "USER#" <> UserId.value(user),
-            "SESSION#" <> Integer.to_string(command.now_unix) <> "#" <> hmac
-          ),
+          Keys.session_index(user, command.now_unix, hmac),
           %{
             "entity_type" => string("user_session_index"),
             "created_at_unix" => number(command.now_unix),
@@ -87,7 +80,8 @@ defmodule DatadeftAuth.AWS.DynamoDB.Authentication do
        %{
          "ClientRequestToken" => AuthenticationAttemptId.value(attempt),
          "TransactItems" =>
-           [challenge, put(store, session_item), put(store, index_item)] ++ user_actions
+           [challenge, Items.put_new(store, session_item), Items.put_new(store, index_item)] ++
+             user_actions
        }}
     else
       _ -> {:error, :internal}
@@ -102,7 +96,7 @@ defmodule DatadeftAuth.AWS.DynamoDB.Authentication do
     with {:ok, email_key} <- Keys.user_email(store.storage_key, expected.email) do
       {:ok,
        [
-         action("ConditionCheck", store, %{
+         Items.action(store, "ConditionCheck", %{
            "Key" => email_key,
            "ConditionExpression" =>
              "entity_type = :email_lookup AND email_normalized = :expected_email AND user_id = :expected_user",
@@ -112,7 +106,7 @@ defmodule DatadeftAuth.AWS.DynamoDB.Authentication do
              ":expected_user" => string(UserId.value(user))
            }
          }),
-         action("ConditionCheck", store, %{
+         Items.action(store, "ConditionCheck", %{
            "Key" => Keys.profile(user),
            "ConditionExpression" =>
              "entity_type = :user_profile AND user_id = :expected_user AND email_normalized = :expected_email AND disabled = :false",
@@ -146,9 +140,9 @@ defmodule DatadeftAuth.AWS.DynamoDB.Authentication do
         do: [store.storage_key],
         else: [store.storage_key, store.previous_storage_key]
 
-    Enum.reduce_while(keys, {:ok, [put(store, profile)]}, fn storage_key, {:ok, actions} ->
-      case Rotation.lookup_item(storage_key, expected.email, user) do
-        {:ok, item} -> {:cont, {:ok, actions ++ [put(store, item)]}}
+    Enum.reduce_while(keys, {:ok, [Items.put_new(store, profile)]}, fn key, {:ok, actions} ->
+      case Rotation.lookup_item(key, expected.email, user) do
+        {:ok, item} -> {:cont, {:ok, actions ++ [Items.put_new(store, item)]}}
         error -> {:halt, error}
       end
     end)
@@ -190,12 +184,5 @@ defmodule DatadeftAuth.AWS.DynamoDB.Authentication do
 
   defp cancellation(_), do: :internal
 
-  defp action(kind, store, fields), do: %{kind => Map.put(fields, "TableName", store.table)}
-
-  defp put(store, item),
-    do:
-      action("Put", store, %{"Item" => item, "ConditionExpression" => "attribute_not_exists(pk)"})
-
-  defp key(pk, sk), do: %{"pk" => string(pk), "sk" => string(sk)}
   defp valid_string?(value), do: is_binary(value) and String.valid?(value)
 end
