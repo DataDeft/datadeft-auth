@@ -12,6 +12,7 @@ use datadeft_pow_axum::{
     PowFlowError, PowSolutionRequest, ProofBudget, ProofBudgetDecision, ProofBudgetUnavailable,
     mint_pow_challenge, proof_budget_key, verify_pow_solution,
 };
+use datadeft_pow_core::PowSecret;
 use rand_core::{OsRng, RngCore};
 
 use super::AuthStore;
@@ -46,16 +47,25 @@ pub(super) async fn pow_validate(State(state): State<AppState>, request: Request
     let Ok(now) = current_unix_millis() else {
         return PowFlowError::Internal.into_response();
     };
-    match verify_pow_solution(
-        &state.pow_secret,
-        state.pow_policy,
-        &solution,
-        &state.pow_proof_keyring,
-        &state.pow_cookie,
-        &mut OsRng,
-        now,
-        |_| None,
-    ) {
+    let verify = |secret: &PowSecret| {
+        verify_pow_solution(
+            secret,
+            state.pow_policy,
+            &solution,
+            &state.pow_proof_keyring,
+            &state.pow_cookie,
+            &mut OsRng,
+            now,
+            |_| None,
+        )
+    };
+    // During a rotation, challenges minted just before the roll carry the
+    // previous secret (docs/integration.md). Try it only after the active one.
+    let admission = match (verify(&state.pow_secret), &state.previous_pow_secret) {
+        (Err(PowFlowError::Rejected), Some(previous)) => verify(previous),
+        (admission, _) => admission,
+    };
+    match admission {
         Ok(admission) => {
             (StatusCode::NO_CONTENT, [(SET_COOKIE, admission.set_cookie)]).into_response()
         }

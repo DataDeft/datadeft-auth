@@ -268,6 +268,30 @@ async function confirm(page, human, link, flowKid, sessionKid, alsoReadOn) {
   return { flow, confirmation, session };
 }
 
+// Mint on a pre-roll node, which knows only the old challenge secret, and
+// validate on a rotated node, which must still accept it as the previous one.
+async function admitAcrossRoll(page, context, minter, validator) {
+  routes.set("/auth/pow/create", minter);
+  routes.set("/auth/pow/validate", validator);
+  const failure = await page.evaluate(async () => {
+    const { protect } = await import("/dd-protect/protect.js");
+    try {
+      await protect({
+        createUrl: "/auth/pow/create",
+        validateUrl: "/auth/pow/validate",
+        workerUrl: "/dd-protect/protect-worker.js",
+        workerCount: 1,
+      });
+      return null;
+    } catch (error) {
+      return String(error.status ?? error.code);
+    }
+  });
+  check(failure === null, `${validator} refused a pre-roll ${minter} challenge (${failure})`);
+  const proof = await cookie(context, "dd_pow");
+  check(proof?.value.startsWith("v1.browser-new."), `${validator} did not mint the proof with the active key`);
+}
+
 async function rejectReplay({ flow, confirmation }, backends) {
   for (const backend of backends) {
     routes.set(consumePath, backend);
@@ -411,7 +435,20 @@ try {
   await copied.addCookies([second.session]);
   await checkSession(await copied.newPage(), 401);
   await checkSession(page);
-  console.log("Chromium: both handoffs, rolling keys, shared proof exhaustion and cross-server logout passed.");
+
+  phase = "a PoW challenge minted before the roll validates on both rotated servers";
+  const rolled = await newContext();
+  const rolledPage = await rolled.newPage();
+  check((await rolledPage.goto(origin + "/")).status() === 200, "request page did not load");
+  for (const [minter, validator] of [
+    [bandit, rollingAxum],
+    [axum, rollingBandit],
+  ]) {
+    await admitAcrossRoll(rolledPage, rolled, minter, validator);
+  }
+  console.log(
+    "Chromium: both handoffs, rolling keys, PoW secret rotation, shared proof exhaustion and cross-server logout passed.",
+  );
 } catch (error) {
   // Never dump Playwright errors or fixture logs: either can contain bearers.
   console.error(error instanceof CheckFailed ? error.message : `Browser compatibility failed: ${phase}.`);

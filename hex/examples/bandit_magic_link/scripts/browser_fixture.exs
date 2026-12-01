@@ -41,7 +41,8 @@ defmodule BrowserFixture do
 
     {:ok, pow} =
       PoW.Plug.new(origin, keys.pow_challenge_secret, policy, keys.pow_proof_keyring, repo,
-        insecure_local: true
+        insecure_local: true,
+        previous_secret: keys.previous_pow_challenge_secret
       )
 
     config = %{magic_link: web, pow: pow, origin: origin}

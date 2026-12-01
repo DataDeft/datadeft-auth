@@ -58,10 +58,11 @@ of an invalid tag near the session-cookie limit. Per-operation p99 was below
 `mise run browser-compatibility-test` exercises both directions in Chromium
 behind one origin on DynamoDB Local. It checks scanner safety, confirm replay
 refusal, old-key flow and session acceptance during a roll, new active-key
-session minting, one shared PoW budget, and rejection of a saved pre-logout
-cookie at both backends. CI does not run it. It passed locally at `2e8c437`
-on 2026-12-01 (macOS arm64, Docker DynamoDB Local). Rerun this task on the
-final candidate.
+session minting, one shared PoW budget, a PoW challenge minted before the
+roll validating on both rotated backends, and rejection of a saved
+pre-logout cookie at both backends. CI does not run it. It passed locally on
+2026-12-01 (macOS arm64, Docker DynamoDB Local), at `2e8c437` and again with
+the PoW rotation check. Rerun this task on the final candidate.
 
 ## AWS keep-alive setup
 

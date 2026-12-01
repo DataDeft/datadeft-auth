@@ -45,6 +45,7 @@ pub(super) struct AppState {
     pub(super) confirm_keyring: Arc<KeyRing<MagicLinkConfirmCookie>>,
     pub(super) session_keyring: Arc<KeyRing<SessionCookie>>,
     pub(super) pow_secret: Arc<PowSecret>,
+    pub(super) previous_pow_secret: Option<Arc<PowSecret>>,
     pub(super) pow_policy: PowPolicy,
     pub(super) pow_proof_keyring: Arc<KeyRing<PowProofCookie>>,
     pub(super) pow_cookie: PowProofCookieConfig,
@@ -104,6 +105,11 @@ pub(super) fn build_state_with(
         .pow_proof_keyring::<PowProofCookie>()
         .map_err(|_| SetupError("invalid PoW proof-cookie keyring"))?;
     let pow_secret = Arc::new(PowSecret::new(*secrets.pow_challenge_secret.as_bytes()));
+    // Verify-only during a rotation, for challenges minted just before the roll.
+    let previous_pow_secret = secrets
+        .previous_pow_challenge_secret
+        .as_ref()
+        .map(|secret| Arc::new(PowSecret::new(*secret.as_bytes())));
     let LoadedAuthSecrets {
         lookup_hmac_key,
         storage_hmac_key,
@@ -142,6 +148,7 @@ pub(super) fn build_state_with(
         confirm_keyring: Arc::new(confirm_keyring),
         session_keyring: Arc::new(session_keyring),
         pow_secret,
+        previous_pow_secret,
         pow_policy: PowPolicy::new(difficulty, DEFAULT_POW_CHALLENGE_MAX_AGE_SECS)
             .map_err(|_| SetupError("invalid PoW policy"))?,
         pow_proof_keyring: Arc::new(pow_proof_keyring),
