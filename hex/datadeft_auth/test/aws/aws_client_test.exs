@@ -1,7 +1,7 @@
 defmodule DatadeftAuth.AWS.ClientTest do
   use ExUnit.Case, async: true
 
-  alias DatadeftAuth.AWS.{Client, Credentials}
+  alias DatadeftAuth.AWS.{Client, Credentials, HTTPS}
   alias DatadeftAuth.AWS.DynamoDB.SignedClient
 
   @date ~U[2026-07-09 12:00:00Z]
@@ -74,18 +74,15 @@ defmodule DatadeftAuth.AWS.ClientTest do
   end
 
   test "default HTTPS refuses OTP releases whose HTTP client cannot disable POST replay", ctx do
-    version = :inets |> Application.spec(:vsn) |> List.to_string()
+    for version <- ["9.6.1", "9.6.1.1", "9.6.2", "9.7", "10.0"] do
+      assert HTTPS.supported?(String.to_charlist(version)), version
+    end
 
-    expected =
-      case Version.parse(version) do
-        {:ok, parsed} ->
-          if Version.compare(parsed, "9.6.1") == :lt,
-            do: {:error, :invalid_config},
-            else: {:ok, :client}
+    for version <- ["9.6", "9.6.0", "9.6.0.9", "9.3.2.1", "9.6.x", "9..6.1", "", nil] do
+      refute HTTPS.supported?(version && String.to_charlist(version)), inspect(version)
+    end
 
-        :error ->
-          {:error, :invalid_config}
-      end
+    expected = if HTTPS.supported?(), do: {:ok, :client}, else: {:error, :invalid_config}
 
     result =
       case Client.new("eu-central-1", ctx.credentials) do

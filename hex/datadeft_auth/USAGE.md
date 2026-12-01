@@ -119,8 +119,9 @@ The adapter is `DatadeftAuth.AWS.DynamoDB`. It currently provides:
 - `check_rate_limit/5` and `check_lifetime_limit/5`: shared atomic counters.
 
 The client must implement `DatadeftAuth.AWS.DynamoDB.Client.request/3` with the
-DynamoDB JSON AttributeValue protocol and scrubbed error contract. Production
-signing, credentials, HTTP, timeouts and error classification are not bundled yet.
+DynamoDB JSON AttributeValue protocol and scrubbed error contract. For AWS, use
+the bundled `DatadeftAuth.AWS.DynamoDB.SignedClient` with the optional
+`aws_signature` dependency; see [AWS-INTEGRATION.md](AWS-INTEGRATION.md).
 The loopback-only DynamoDB Local client in `test/support/` is test code, not an
 AWS client to deploy. Never use ephemeral development storage keys for a real
 shared table: all nodes need the configured current/previous keys.
@@ -167,8 +168,9 @@ public response for sent and throttled outcomes and own edge/IP/global limits.
 
 Injected callbacks should return their typed errors. One that raises, throws
 or exits, such as a `GenServer.call` timeout, gets the generic `503`, never a
-`500`. A raised read keeps the user's flow cookie; a raised write or limit
-check may already have applied, so it clears the flow. Don't leave linked work
+`500`. A raised read keeps the user's flow cookie. A raised write or limit
+check may already have applied, so confirmation clears the flow; the
+flow-state check, like Rust's, keeps the cookie on every `503`. Don't leave linked work
 running after a callback returns: a `Task.async` task that outlives a caught
 timeout can still crash the request process later. Use
 `Task.Supervisor.async_nolink/3` instead.

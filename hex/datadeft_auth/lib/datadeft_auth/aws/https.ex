@@ -4,14 +4,18 @@ defmodule DatadeftAuth.AWS.HTTPS do
   # Older inets transparently repeats a POST after 503 + Retry-After and
   # does not expose an option to disable it. 9.6.1 is the verified floor.
   # Client.new/3 checks this once before handing out post/3.
-  def supported? do
-    with version when is_list(version) <- Application.spec(:inets, :vsn),
-         {:ok, version} <- Version.parse(List.to_string(version)) do
-      Version.compare(version, "9.6.1") != :lt
-    else
-      _ -> false
-    end
+  def supported?, do: supported?(Application.spec(:inets, :vsn))
+
+  # OTP maintenance releases add a fourth part (9.6.1.1), which Version.parse/1
+  # rejects. Lists compare element by element and a prefix sorts first.
+  def supported?(version) when is_list(version) do
+    parts = version |> List.to_string() |> String.split(".") |> Enum.map(&Integer.parse/1)
+
+    Enum.all?(parts, &match?({part, ""} when part >= 0, &1)) and
+      Enum.map(parts, &elem(&1, 0)) >= [9, 6, 1]
   end
+
+  def supported?(_), do: false
 
   def post("https://" <> _ = url, headers, body) do
     {{"content-type", type}, headers} = List.keytake(headers, "content-type", 0)

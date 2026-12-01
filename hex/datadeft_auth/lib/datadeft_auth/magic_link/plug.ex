@@ -184,9 +184,7 @@ if Code.ensure_loaded?(Plug.Conn) do
           {:error, error} when error in [:invalid_cookie, :magic_link_unavailable] ->
             conn |> clear(config, :confirm) |> reason("magic_link_unusable") |> unusable()
 
-          {:error, :internal} ->
-            conn |> clear(config, :confirm) |> refusal(:internal)
-
+          # Like Rust, only a rejected cookie is cleared; any 503 keeps the flow.
           {:error, :unavailable} ->
             refusal(conn, :unavailable)
 

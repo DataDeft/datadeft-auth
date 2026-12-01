@@ -13,7 +13,9 @@ defmodule DatadeftAuth.AWS.DynamoDB.ItemsTest do
       assert Items.optional_u64(%{"value" => %{"N" => encoded}}, "value") == {:ok, expected}
     end
 
-    for value <- ["-0", "-1", "1.0", "1e2", " 1", "1 ", "", "+", "18446744073709551616"] do
+    for value <-
+          ["-0", "-1", "1.0", "1e2", " 1", "1 ", "", "+", "++1", "+-1", "+ 1", "1_000"] ++
+            ["18446744073709551616"] do
       assert Items.optional_u64(%{"value" => %{"N" => value}}, "value") == {:error, :internal}
     end
   end

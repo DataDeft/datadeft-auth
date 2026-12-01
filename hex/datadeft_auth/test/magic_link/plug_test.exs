@@ -475,13 +475,14 @@ defmodule DatadeftAuth.MagicLink.PlugTest do
     confirm = confirmation(web, flow_cookie)
     open = conn(:get, "/auth/magic-link/open?token=" <> token)
 
-    # A raised read keeps the flow; a raised limiter write may have counted.
-    for {fault, cleared} <- [limit: true, challenge: false] do
+    # Like Rust, the flow-state check keeps the cookie on any 503, including
+    # the :internal a raised limiter maps to.
+    for fault <- [:limit, :challenge] do
       Agent.update(store, &%{&1 | raise_on: fault})
       assert_unavailable(Web.open(open, web))
       state = get_state(web, flow_cookie)
       assert_unavailable(state)
-      assert clears_flow?(state) == cleared
+      refute clears_flow?(state)
       assert_receive {:callback_raised, ^fault}
       assert_receive {:callback_raised, ^fault}
     end

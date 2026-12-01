@@ -66,19 +66,24 @@ defmodule DatadeftAuth.AWS.DynamoDB.Items do
         {:ok, nil}
 
       {:ok, %{"N" => value} = attribute} when is_binary(value) and map_size(attribute) == 1 ->
-        # Rust u64::from_str accepts a leading + and leading zeroes, but no
-        # whitespace, minus, decimal point, exponent, overflow or trailing text.
-        if Regex.match?(~r/\A\+?[0-9]+\z/, value) do
-          case Integer.parse(value) do
-            {integer, ""} when integer <= @u64_max -> {:ok, integer}
-            _ -> {:error, :internal}
-          end
-        else
-          {:error, :internal}
-        end
+        parse_u64(value)
 
       _ ->
         {:error, :internal}
     end
   end
+
+  # Rust u64::from_str accepts a leading + and leading zeroes, but no
+  # whitespace, minus, decimal point, exponent, overflow or trailing text.
+  defp parse_u64("+" <> digits), do: unsigned(digits)
+  defp parse_u64(digits), do: unsigned(digits)
+
+  defp unsigned(<<digit, _::binary>> = digits) when digit in ?0..?9 do
+    case Integer.parse(digits) do
+      {integer, ""} when integer <= @u64_max -> {:ok, integer}
+      _ -> {:error, :internal}
+    end
+  end
+
+  defp unsigned(_), do: {:error, :internal}
 end

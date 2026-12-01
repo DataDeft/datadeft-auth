@@ -17,6 +17,9 @@ defmodule DatadeftAuth.AWS.Client do
              {:ok, non_neg_integer(), headers(), binary()} | {:error, term()})
 
   @response_cap 25 * 1024 * 1024
+  # Fixed at compile time for both new/3 and sign/7: an app that adds
+  # :aws_signature later must run `mix deps.compile datadeft_auth --force`.
+  @signing Code.ensure_loaded?(:aws_signature)
 
   @doc """
   Configure a standard AWS endpoint in the supplied region. The optional
@@ -31,7 +34,7 @@ defmodule DatadeftAuth.AWS.Client do
          {:ok, opts} <- Keyword.validate(opts, transport: nil, clock: &DateTime.utc_now/0),
          {:ok, transport} <- transport(opts[:transport]),
          clock when is_function(clock, 0) <- opts[:clock],
-         true <- Code.ensure_loaded?(:aws_signature) do
+         true <- @signing do
       {:ok,
        %__MODULE__{region: region, credentials: provider, transport: transport, clock: clock}}
     else
@@ -95,7 +98,7 @@ defmodule DatadeftAuth.AWS.Client do
     end
   end
 
-  if Code.ensure_loaded?(:aws_signature) do
+  if @signing do
     defp sign(region, service, utc, url, headers, body, credentials) do
       headers =
         case credentials.session_token do
