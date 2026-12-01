@@ -120,6 +120,7 @@ defmodule DatadeftAuth.MagicLink.Service.Flow do
              commit_magic_link_authentication: 2
            ),
          true <- Dependency.implements?(limiter, check_rate_limit: 5),
+         true <- Keyword.keyword?(opts),
          {:ok, policy} <- Keyword.validate(opts, @defaults),
          true <- valid_policy?(policy) do
       {:ok,

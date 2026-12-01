@@ -92,34 +92,43 @@ pub(super) async fn distinct_links(
     .await;
     signal(barrier, "distinct-ready");
     wait(barrier, "distinct-go");
-    let created = match store.commit_magic_link_authentication(&command).await {
-        Ok(()) => 1,
-        Err(
-            CommitMagicLinkAuthenticationError::UserConflict
-            | CommitMagicLinkAuthenticationError::DependencyUnavailable,
-        ) => {
-            let record = store
-                .find_magic_link_for_authentication(&command.magic_link.selector_lookup_hmac)
-                .await
-                .expect("read challenge")
-                .expect("challenge exists");
-            assert_eq!(record.consumed_at_unix, None);
-            let winner = store
-                .find_user_for_authentication(&command.magic_link.email)
-                .await
-                .expect("read race winner")
-                .expect("one authoritative account");
-            command.user = MagicLinkAuthenticationUser::Existing {
-                user_id: winner.user_id,
-            };
-            command.attempt_id = attempt();
-            store
-                .commit_magic_link_authentication(&command)
-                .await
-                .expect("finish losing link under winning account");
-            0
+    // A TransactionConflict (DependencyUnavailable) can cancel both creates,
+    // or arrive while the winner is still committing. Replan under the winner
+    // once it is visible; otherwise retry, until this link commits.
+    let mut retries = 0;
+    let created = loop {
+        match store.commit_magic_link_authentication(&command).await {
+            Ok(()) => {
+                break usize::from(matches!(
+                    command.user,
+                    MagicLinkAuthenticationUser::Create { .. }
+                ));
+            }
+            Err(
+                CommitMagicLinkAuthenticationError::UserConflict
+                | CommitMagicLinkAuthenticationError::DependencyUnavailable,
+            ) if retries < 50 => {
+                let record = store
+                    .find_magic_link_for_authentication(&command.magic_link.selector_lookup_hmac)
+                    .await
+                    .expect("read challenge")
+                    .expect("challenge exists");
+                assert_eq!(record.consumed_at_unix, None);
+                if let Some(winner) = store
+                    .find_user_for_authentication(&command.magic_link.email)
+                    .await
+                    .expect("read race winner")
+                {
+                    command.user = MagicLinkAuthenticationUser::Existing {
+                        user_id: winner.user_id,
+                    };
+                }
+                command.attempt_id = attempt();
+                retries += 1;
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Err(error) => panic!("unexpected account race result: {error:?}"),
         }
-        Err(error) => panic!("unexpected account race result: {error:?}"),
     };
     println!("compatibility_rust_distinct_created={created}");
 }

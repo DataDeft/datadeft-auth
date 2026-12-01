@@ -228,6 +228,23 @@ defmodule DatadeftAuth.MagicLink.Service.FlowTest do
     {service, store, row, token, session}
   end
 
+  test "a non-keyword option list is an invalid config, not a crash" do
+    {:ok, key} = LookupKey.new(:binary.copy(<<0x25>>, 32))
+
+    {:ok, confirm} =
+      Keyring.new(:confirm, [{:active, "conf", :binary.copy(<<0x53>>, 32), 200, 500}])
+
+    {:ok, session} =
+      Keyring.new(:session, [{:active, "sess", :binary.copy(<<0x77>>, 32), 200, 2_592_200}])
+
+    {:ok, store} = Agent.start_link(fn -> %{rows: %{}, commits: []} end)
+    io = %{repository: {Store, store}, limiter: {Store, store}, clock: fn -> {:ok, @now} end}
+
+    for opts <- [[:full], [{"enforce_country", true}]] do
+      assert {:error, :invalid_config} = Flow.new(key, {confirm, session}, {"t", "p"}, io, opts)
+    end
+  end
+
   defp flush_finds do
     receive do
       {:find, _} -> flush_finds()

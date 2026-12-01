@@ -58,6 +58,7 @@ defmodule DatadeftAuth.MagicLink.Service.Request do
            Dependency.implements?(repo, put_magic_link_if_absent: 2) and
              Dependency.implements?(limiter, check_rate_limit: 5) and
              Dependency.implements?(outbox, enqueue_magic_link: 2),
+         true <- Keyword.keyword?(opts),
          {:ok, opts} <- Keyword.validate(opts, ttl: 600, locales: nil, rate_limits: %{}),
          ttl when is_integer(ttl) and ttl in 1..@u64_max <- opts[:ttl],
          locales when is_nil(locales) or is_struct(locales, LocaleAllowlist) <- opts[:locales],

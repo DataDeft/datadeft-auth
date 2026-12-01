@@ -232,7 +232,12 @@ the generic `503` and reports `magic_link_body_already_parsed` or
 `pow_body_already_parsed` internally. It checks this only after its own method,
 origin, cookie and media-type checks pass, so a request that fails one of
 those still gets its usual `400`. Confirmation leaves the flow cookie intact on
-this mount error. Log only `conn.private[:datadeft_auth_reason]`
+this mount error. A body that stalls past the 5-second read timeout, or has
+malformed chunked framing, is answered by the HTTP server, not the handler:
+Bandit raises from `read_body` and replies `408` or `400` itself, as it does
+for `Plug.Parsers`. Check your server's behavior if you use another adapter,
+and bound slow clients at the server and edge.
+Log only `conn.private[:datadeft_auth_reason]`
 for these handlers, never the raw request,
 full connection, URL query, body, or cookie and response headers. Apply this
 logging exclusion at the app, proxy, and edge before deployment.

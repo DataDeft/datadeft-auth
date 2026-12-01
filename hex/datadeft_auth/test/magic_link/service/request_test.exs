@@ -128,6 +128,16 @@ defmodule DatadeftAuth.MagicLink.Service.RequestTest do
     end
   end
 
+  test "a non-keyword option list is an invalid config, not a crash" do
+    {:ok, key} = LookupKey.new(:binary.copy(<<0x55>>, 32))
+    io = {Adapter, {self(), []}}
+    deps = %{repository: io, limiter: io, outbox: io, clock: fn -> {:ok, @now} end}
+
+    for opts <- [[:full], [{"ttl", 600}]] do
+      assert {:error, :invalid_config} = Request.new(key, {"terms-1", "privacy-1"}, deps, opts)
+    end
+  end
+
   defp service(opts \\ []) do
     {:ok, key} = LookupKey.new(:binary.copy(<<0x55>>, 32))
     pid = self()
