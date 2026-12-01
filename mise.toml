@@ -50,7 +50,7 @@ run = "cargo update"
 
 [tasks.audit]
 description = "Dependency advisory and license check (cargo-deny, mise-managed prebuilt)"
-tools = { "ubi:EmbarkStudios/cargo-deny" = "latest" }
+tools = { "github:EmbarkStudios/cargo-deny" = "latest" }
 run = "cargo-deny check"
 
 [tasks.spec]
@@ -202,5 +202,5 @@ bun scripts/normalize-bun-lock.ts
 
 [tasks.workflow-check]
 description = "Validate GitHub Actions and shell commands"
-tools = { "ubi:rhysd/actionlint" = "1.7.7" }
+tools = { "github:rhysd/actionlint" = "1.7.7" }
 run = "actionlint"
