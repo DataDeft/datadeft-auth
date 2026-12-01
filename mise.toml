@@ -132,6 +132,11 @@ run = "bun scripts/registry-release.ts check"
 description = "Publish the crates from a clean tagged checkout in dependency order (cargo login first)"
 run = "bun scripts/registry-release.ts publish"
 
+[tasks.publish-hex]
+description = "Publish the Hex package from a clean tagged checkout after the archive smoke (mix hex.user auth first)"
+depends = ["hex-source-smoke"]
+run = "bun scripts/registry-release.ts publish-hex"
+
 [tasks.publish-npm]
 description = "Publish the npm client from the tagged checkout (npm login first; no provenance locally)"
 dir = "packages/dd-protect-client"

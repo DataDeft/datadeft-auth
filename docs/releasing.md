@@ -2,7 +2,7 @@
 
 All seven Rust crates, the npm client and the Elixir package share one version
 and one release PR.
-For the published versions, see crates.io and npm. The project publishes no
+For the published versions, see crates.io, npm and Hex. The project publishes no
 release-candidate or other pre-release versions. Consumers test an unpublished
 version through a git ref. Never move a release tag.
 
@@ -15,8 +15,11 @@ registry credentials in CI.
 
 - Two maintainers approve every release PR before the merge.
 - The publishing maintainer keeps 2FA enabled on npm (account and the
-  `datadeft` organization) and on crates.io.
-- Do not put a PAT, an npm token, or a crates.io token in repository secrets.
+  `datadeft` organization), on crates.io and on hex.pm, and is an owner of the
+  `datadeft_auth` Hex package. Hex 2.4 or newer asks for the 2FA code when it
+  publishes.
+- Do not put a PAT, an npm token, a crates.io token, or a Hex API key in
+  repository secrets.
 - A local npm publish carries no provenance.
 
 ## Publishing
@@ -50,9 +53,19 @@ mise run ts-verify
 mise run publish-npm
 ```
 
-The former Elixir Port publication procedure no longer applies. The Hex
-package needs no Rust toolchain or platform-specific artifacts. Do not publish
-preview metadata. To build and smoke-test the Hex archive without publishing:
+```fish
+# 4. Publish the Hex package. The task first builds the archive and a clean
+# Mix release from it, then checks the release metadata, the clean checkout,
+# the exact tag, and that no untracked or ignored file is in the package paths.
+# Hex lists the files and asks for confirmation and the 2FA code.
+mix hex.user auth
+mise run publish-hex
+```
+
+The Hex package needs no Rust toolchain or platform-specific artifacts. The
+former Elixir Port publication procedure no longer applies. Do not publish
+preview metadata, and never pass `--replace` or `--revert` to Hex: a published
+version is final. To build and smoke-test the Hex archive without publishing:
 
 ```sh
 mise run hex-source-smoke
@@ -61,7 +74,8 @@ mise run hex-package
 
 Neither command publishes. The first one compiles a clean consumer from the
 archive; the second writes `target/hex/datadeft_auth-<version>.tar`. After an
-authorized release, return to `main` and log out of the registries.
+authorized release, return to `main` and log out of the registries
+(`mix hex.user deauth` for Hex).
 
 If a crate fails, do not publish the earlier crates again. Fix the cause and
 continue from the crate that failed with `cargo publish --locked -p <crate>`,
