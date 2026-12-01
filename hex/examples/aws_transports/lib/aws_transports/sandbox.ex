@@ -10,19 +10,18 @@ defmodule AwsTransports.Sandbox do
 
   @acknowledgement "isolated-sandbox-only"
   @resource_prefix ~r/\Add-auth-acceptance-[A-Za-z0-9_-]{1,64}\z/
-  @credential_names ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"]
 
   # Validate the settings from an environment map such as System.get_env().
-  # Credentials stay out of application config; the provider re-checks them
-  # on each signing call.
+  # The client calls the provider on every AWS request, so credentials are
+  # validated once here and the provider returns that struct. They stay out of
+  # application config.
   def config(env) when is_map(env) do
     table = Map.get(env, "DD_AUTH_AWS_TABLE", "")
     secret = Map.get(env, "DD_AUTH_AWS_SECRET", "")
-    credentials = Map.take(env, @credential_names)
 
     with @acknowledgement <- env["DD_AUTH_AWS_SANDBOX"],
          true <- Regex.match?(@resource_prefix, table) and Regex.match?(@resource_prefix, secret),
-         {:ok, _} <- credentials(credentials),
+         {:ok, credentials} <- credentials(env),
          {:ok, sender} <- Email.normalize(Map.get(env, "DD_AUTH_AWS_FROM", "")),
          {:ok, inbox} <- Email.normalize(Map.get(env, "DD_AUTH_AWS_INBOX", "")) do
       {:ok,
@@ -32,7 +31,7 @@ defmodule AwsTransports.Sandbox do
          secret: secret,
          sender: Email.value(sender),
          inbox: inbox,
-         credentials: fn -> credentials(credentials) end
+         credentials: fn -> {:ok, credentials} end
        }}
     else
       _ -> {:error, :configuration}
