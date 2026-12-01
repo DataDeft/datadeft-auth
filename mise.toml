@@ -160,6 +160,13 @@ mise -C hex/examples/bandit_magic_link run deps
 mise -C hex/examples/bandit_magic_link run verify
 """
 
+[tasks.aws-transports-verify]
+description = "Verify signed AWS transport setup, TLS reuse, and no replay; no live AWS calls"
+run = """
+mise -C hex/examples/aws_transports run deps
+mise -C hex/examples/aws_transports run verify
+"""
+
 [tasks.compatibility-test]
 description = "Assert shared storage/email vectors against Rust and Elixir"
 depends = ["elixir-verify"]
@@ -184,7 +191,7 @@ run = "mix run scripts/aws_acceptance.exs"
 
 [tasks.verify]
 description = "Full verification: Rust + browser + Elixir + formal models + release/workflow checks"
-depends = ["fmt-check", "clippy", "test", "test-default-features", "docs", "audit", "token-core-guard", "ts-verify", "elixir-verify", "bandit-verify", "compatibility-test", "spec", "spec-mutants", "release-check", "workflow-check"]
+depends = ["fmt-check", "clippy", "test", "test-default-features", "docs", "audit", "token-core-guard", "ts-verify", "elixir-verify", "bandit-verify", "aws-transports-verify", "compatibility-test", "spec", "spec-mutants", "release-check", "workflow-check"]
 
 [tasks.js-lock]
 description = "Update Bun dependencies and normalize the lockfile for release-please"

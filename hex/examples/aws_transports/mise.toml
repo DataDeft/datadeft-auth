@@ -1,0 +1,16 @@
+[tasks.deps]
+run = "mix deps.get"
+
+[tasks.fmt]
+run = "mix format"
+
+[tasks.verify]
+description = "Check the optional AWS transport example; no AWS calls"
+run = """
+mix format --check-formatted
+mix test --warnings-as-errors
+"""
+
+[tasks.smoke]
+description = "Explicitly preflight or run one signed AWS transport in a maintainer sandbox"
+run = "mix run scripts/smoke.exs"

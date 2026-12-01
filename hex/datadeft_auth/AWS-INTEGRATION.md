@@ -27,17 +27,43 @@ the owner's instruction to complete all remaining parity features in draft #45.
 
 ## Setup
 
-Add `{:aws_signature, "~> 0.4.3"}` to the application's dependencies. Use
-`DatadeftAuth.AWS.Client.new/2` with the AWS region and a zero-argument
-provider returning `DatadeftAuth.AWS.Credentials.new/3`. The app owns
-refreshing role credentials. Never log credential values or wire traffic.
+Add `{:aws_signature, "~> 0.4.3"}` to the application's dependencies.
+Use the AWS region and a zero-argument provider returning
+`DatadeftAuth.AWS.Credentials.new/3`. On ECS, use the task IAM role and
+refresh its temporary credentials, including the session token. The app owns
+this refresh. Never log credential values, raw Finch telemetry metadata, or
+wire traffic.
 
-The built-in OTP HTTPS transport requires inets 9.6.1 or later (OTP 28.4.1
-includes it). Older inets can silently replay authenticated POSTs on
-`503 Retry-After`; the built-in transport refuses to run there. On an older
-runtime, supply an application-managed `transport:` that verifies TLS peer
-and hostname and does not retry or follow redirects. This requirement applies
-only to the signed AWS client, not to the rest of the library.
+### Keep-alive with Finch
+
+For persistent AWS connections, use the app-managed HTTP/1.1 Finch transport
+in the repository's `hex/examples/aws_transports/` example. Add Finch in the
+**consuming app**, start one named Finch child per BEAM instance, and pass the
+transport function to `DatadeftAuth.AWS.Client.new/3` with `transport:`. Do
+not start or configure the pool per request. The example keeps separate pools
+per AWS origin, checks TLS peer and hostname, bounds waits and response bytes,
+and forwards the signed request without redirects or retries. Finch is not a
+dependency of the Hex package.
+
+Keep the usual regional AWS hostnames with private VPC routing. Bound app
+admission before the pool: a checkout timeout limits waiting time, not the
+number of waiting callers. Start with a small pool; measure checkout wait,
+handshakes and tail latency under expected concurrency before increasing it.
+
+### Built-in fallback
+
+Use `DatadeftAuth.AWS.Client.new/2` for the non-pooled OTP HTTPS transport.
+It requires inets 9.6.1 or later (OTP 28.4.1 includes it). Older inets can
+silently replay authenticated POSTs on `503 Retry-After`; the built-in
+transport refuses to run there. This floor applies only to the built-in
+transport, not Finch or the rest of the package. Do not enable pooled
+`:httpc` for the shared AWS client: on the tested OTP it can resend a POST
+after the server reads it and closes without a reply, even with
+`autoretry: 0`.
+
+### Wire the service adapters
+
+Both transports use the same signed client and adapters:
 
 - Pass `{DatadeftAuth.AWS.DynamoDB.SignedClient, client}` to
   `DatadeftAuth.AWS.DynamoDB.new/3`.
@@ -52,6 +78,7 @@ only to the signed AWS client, not to the rest of the library.
   Run email lookup rekeying before retiring a previous storage key.
 
 The shared local gate exercises the signed request builder and production
-DynamoDB response decoder, using a loopback-only test transport. It does not
-prove AWS IAM, deployed TLS, SES identity registration, or Secrets Manager
-access in an AWS account.
+DynamoDB response decoder. `mise run aws-transports-verify` also tests socket
+reuse, hostname refusal, and no POST replay over loopback TLS. Neither gate
+proves AWS IAM, deployed TLS, SES delivery, or Secrets Manager access. For
+the ECS gate and live smoke, see [release readiness](RELEASE-READINESS.md).

@@ -2,6 +2,7 @@
 
 - [`datadeft_auth/`](datadeft_auth/): one native Elixir Hex package.
 - [`examples/bandit_magic_link/`](examples/bandit_magic_link/README.md): runnable loopback-only Plug/Bandit consumer.
+- [`examples/aws_transports/`](examples/aws_transports/README.md): signed AWS setup and smoke for pooled Finch or built-in OTP HTTPS.
 
 All Elixir code, tests, examples and package-specific scripts live here. There is
 no Mix umbrella, Port or project-owned NIF. The Hex package builds without

@@ -59,13 +59,30 @@ refusal, old-key flow and session acceptance during a roll, new active-key
 session minting, one shared PoW budget, and rejection of a saved pre-logout
 cookie at both backends. Rerun this task on the final candidate.
 
+## AWS keep-alive setup
+
+The repository's [AWS transport example](../examples/aws_transports/README.md)
+uses app-supervised Finch HTTP/1.1 over the existing signed-client hook.
+`mise run aws-transports-verify` is included in workspace `verify` and
+checks TLS reuse, hostname verification, and no silent POST replay. The
+package's default remains non-pooled OTP HTTPS; the Hex archive must still
+build without Finch.
+
 ## Remaining acceptance
 
 1. **Live AWS sandbox:** follow the [maintainer runbook](../../spec/compatibility/LIVE-AWS.md).
    The opt-in smoke exercises regional HTTPS with temporary credentials,
    DynamoDB, SES and Secrets Manager stages using synthetic data. The gate
    stays open until a maintainer runs it against AWS and confirms inbox delivery.
-2. **Independent security/API review and final validation:** review both
+2. **Finch on ECS:** from a sandbox task matching the intended deployment,
+   run the example's `mise run smoke -- finch --preflight` and then its
+   opt-in `--live` on the exact candidate with scoped temporary credentials.
+   Confirm inbox delivery, not just SES acceptance. Under representative
+   concurrency, record handshake/reuse counts, checkout wait, p95/p99 and
+   timeouts against the application's latency and error budgets. This does
+   not replace the full rotation smoke above. No production data or secrets
+   in the evidence.
+3. **Independent security/API review and final validation:** review both
    implementations and the shared contract, resolve findings, and rerun the
    applicable checks at the candidate head. Then discuss marking #45 ready.
    Versioning, release notes and publication follow the separate release process.
