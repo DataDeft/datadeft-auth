@@ -170,10 +170,15 @@ Injected callbacks should return their typed errors. One that raises, throws
 or exits, such as a `GenServer.call` timeout, gets the generic `503`, never a
 `500`. A raised read keeps the user's flow cookie. A raised write or limit
 check may already have applied, so confirmation clears the flow; the
-flow-state check, like Rust's, keeps the cookie on every `503`. Don't leave linked work
-running after a callback returns: a `Task.async` task that outlives a caught
-timeout can still crash the request process later. Use
+flow-state check, like Rust's, keeps the cookie on every `503`. Don't leave
+linked work running after a callback returns: a `Task.async` task that outlives
+a caught timeout can still crash the request process later. Use
 `Task.Supervisor.async_nolink/3` instead.
+
+`Request.request/5` checks its rate-limit buckets concurrently, each in a
+linked task, like Rust's `join_all`. So `check_rate_limit/5` must not depend on
+the calling process (its process dictionary or `self()`), and it should enforce
+its own timeout: the service waits for every bucket.
 
 ## 7. Scanner-safe flow with injected storage
 
