@@ -1,7 +1,7 @@
 # Elixir 0.8.0 release readiness
 
 **Not release-ready.** [PR #45](https://github.com/DataDeft/datadeft-auth/pull/45)
-is the draft implementation PR, not a release PR. Preview package metadata is
+is the implementation PR, not a release PR. Preview package metadata is
 0.7.1; 0.8.0 is the next intended registry release. Do not bump or publish
 until acceptance and the separate release process.
 
@@ -29,12 +29,13 @@ until acceptance and the separate release process.
 
 ## Verified package and CI
 
-[CI run 46225568038](https://github.com/DataDeft/datadeft-auth/actions/runs/46225568038)
-passed at `4c9d5ae`, the commit that removed Rustler:
+[CI run 46695924468](https://github.com/DataDeft/datadeft-auth/actions/runs/46695924468)
+passed at `2e8c437`, which includes the merged review stack (#47-#50) and the
+AWS transport example:
 
 | Check | Result |
 | --- | --- |
-| Workspace `verify` job, including DynamoDB Local and package/consumer checks | Passed |
+| Workspace `verify` job, including the AWS transport example, DynamoDB Local and package/consumer checks | Passed |
 | Debian x86-64, Elixir 1.16.3 / OTP 26 | Passed |
 | Debian AArch64, Elixir 1.19 / OTP 28 | Passed |
 | Alpine x86-64, Elixir 1.19 / OTP 28 | Passed |
@@ -43,8 +44,9 @@ passed at `4c9d5ae`, the commit that removed Rustler:
 The four jobs run package tests and build a clean Mix release from the exact
 Hex archive on unmodified BEAM images with no Rust toolchain. The consumer
 does not load Plug or the optional SigV4 dependency. There is **no precompiled
-artifact or native source fallback** to release. These results supersede the
-old Rust source-build run at `4dea18f`.
+artifact or native source fallback** to release. These results supersede
+[run 46225568038](https://github.com/DataDeft/datadeft-auth/actions/runs/46225568038)
+at `4c9d5ae`, the commit that removed Rustler.
 
 A separate Debian ARM64/OTP 26 synthetic probe used eight workers on four
 schedulers for 32,000 cookie and PoW crypto operations, including rejection
@@ -57,7 +59,9 @@ of an invalid tag near the session-cookie limit. Per-operation p99 was below
 behind one origin on DynamoDB Local. It checks scanner safety, confirm replay
 refusal, old-key flow and session acceptance during a roll, new active-key
 session minting, one shared PoW budget, and rejection of a saved pre-logout
-cookie at both backends. Rerun this task on the final candidate.
+cookie at both backends. CI does not run it. It passed locally at `2e8c437`
+on 2026-12-01 (macOS arm64, Docker DynamoDB Local). Rerun this task on the
+final candidate.
 
 ## AWS keep-alive setup
 
@@ -84,7 +88,9 @@ build without Finch.
    in the evidence.
 3. **Independent security/API review and final validation:** review both
    implementations and the shared contract, resolve findings, and rerun the
-   applicable checks at the candidate head. Then discuss marking #45 ready.
+   applicable checks at the candidate head. An automated review of #45 on
+   2026-12-01 found five issues, fixed in `9685878`; it is input to this
+   review, not a substitute. Then discuss marking #45 ready.
    Versioning, release notes and publication follow the separate release process.
 
 This assessment is not authorization to merge, bump or publish.
