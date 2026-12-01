@@ -65,7 +65,11 @@ checks that the built-in client refuses configuration.
 Follow the [maintainer sandbox runbook](../../../spec/compatibility/LIVE-AWS.md)
 for the disposable table, secret, verified sender, controlled inbox, and
 temporary session credentials. This smoke allows the same secret to have no
-`AWSPREVIOUS`; it does not replace the rotation checks in the full runbook.
+`AWSPREVIOUS`; it does not replace the runbook's rotation smoke
+(`mise run aws-acceptance`), which lives here too. Both commands share
+`AwsTransports.Sandbox` for the sandbox acknowledgement, resource-name
+prefix, session-token-only credentials and step reporting, and keep their own
+checks. `mix test` covers both without AWS.
 
 ```sh
 mise run smoke -- httpc --preflight

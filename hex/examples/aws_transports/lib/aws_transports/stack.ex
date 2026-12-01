@@ -3,8 +3,7 @@ defmodule AwsTransports.Stack do
 
   alias DatadeftAuth.AWS.{DynamoDB, SecretsManager, SES}
   alias DatadeftAuth.AWS.DynamoDB.{Keys, SignedClient}
-  alias DatadeftAuth.MagicLink.Core.Token
-  alias DatadeftAuth.MagicLink.Service.{Mail, Request}
+  alias DatadeftAuth.MagicLink.Service.Request
 
   # The same signed AWS client backs all three adapters.
   def load(client, secret, table, sender, renderer) do
@@ -66,19 +65,6 @@ defmodule AwsTransports.Stack do
       :ok
     else
       _ -> {:error, :counter}
-    end
-  end
-
-  # Mail's token is required for the typed outbox interface. The smoke-only
-  # renderer omits it; there is no persisted auth challenge behind this email.
-  def send_test_mail(stack, inbox, now) do
-    with {:ok, token} <- Token.generate(fn size -> {:ok, :crypto.strong_rand_bytes(size)} end) do
-      SES.enqueue_magic_link(stack.outbox, %Mail{
-        email: inbox,
-        token: token,
-        expires_at_unix: now + 600,
-        locale: "en"
-      })
     end
   end
 end

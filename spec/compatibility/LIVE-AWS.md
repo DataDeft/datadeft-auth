@@ -37,7 +37,10 @@ This task does not create or delete infrastructure or publish anything.
 
 ## Run
 
-Install the package dependencies with `mise -C hex/datadeft_auth run deps`.
+The smoke lives in the unpublished
+[AWS transport example](../../hex/examples/aws_transports/README.md), which
+shares its sandbox checks with the transport smoke. Install its dependencies
+with `mise -C hex/examples/aws_transports run deps`.
 Use the maintainer's credential broker or AWS CLI session tooling to supply
 `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN` to the test
 process. Do not put them in shell history, the repo, chat or CI. Do not use shell

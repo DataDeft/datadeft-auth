@@ -1,7 +1,7 @@
 defmodule AwsTransports.StackTest do
   use ExUnit.Case, async: true
 
-  alias AwsTransports.Stack
+  alias AwsTransports.{FakeAws, Sandbox, Stack}
   alias DatadeftAuth.AWS.{Client, Credentials, SES}
   alias DatadeftAuth.MagicLink.Core.Email
 
@@ -23,7 +23,7 @@ defmodule AwsTransports.StackTest do
 
     now = System.system_time(:second)
     assert :ok = Stack.counter(stack, "synthetic-run", now)
-    assert :ok = Stack.send_test_mail(stack, inbox, now)
+    assert :ok = Sandbox.send_test_mail(stack.outbox, inbox, now)
 
     for operation <- [:current, :previous, :increment, :get, :send] do
       assert_receive {:operation, ^operation}
@@ -80,12 +80,12 @@ defmodule AwsTransports.StackTest do
       {"https://secretsmanager.eu-central-1.amazonaws.com/", "secretsmanager.GetSecretValue",
        %{"SecretId" => @secret, "VersionStage" => "AWSCURRENT"}} ->
         true = signed?(headers, "secretsmanager")
-        response(:current, 200, %{"SecretString" => document("current", 1)})
+        response(:current, 200, %{"SecretString" => FakeAws.document("current", 1)})
 
       {"https://secretsmanager.eu-central-1.amazonaws.com/", "secretsmanager.GetSecretValue",
        %{"SecretId" => @secret, "VersionStage" => "AWSPREVIOUS"}} ->
         true = signed?(headers, "secretsmanager")
-        response(:previous, 200, %{"SecretString" => document("previous", 12)})
+        response(:previous, 200, %{"SecretString" => FakeAws.document("previous", 12)})
 
       {"https://dynamodb.eu-central-1.amazonaws.com/", "DynamoDB_20120810.UpdateItem",
        %{"TableName" => @table, "Key" => key}} ->
@@ -119,21 +119,5 @@ defmodule AwsTransports.StackTest do
   defp response(operation, status, body) do
     send(self(), {:operation, operation})
     {:ok, status, [], Jason.encode!(body)}
-  end
-
-  defp document(kid, byte) do
-    now = System.system_time(:second)
-
-    roots =
-      ~w(magic_link_lookup_hmac_b64 storage_hmac_b64 session_cookie_root_b64 magic_link_confirm_cookie_root_b64 pow_challenge_secret_b64 pow_proof_cookie_root_b64)
-      |> Enum.with_index(byte)
-      |> Map.new(fn {key, value} -> {key, Base.encode64(:binary.copy(<<value>>, 32))} end)
-
-    Map.merge(roots, %{
-      "kid" => kid,
-      "mint_until_unix" => now + 1_000,
-      "verify_until_unix" => now + 3_000_000
-    })
-    |> Jason.encode!()
   end
 end

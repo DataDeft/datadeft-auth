@@ -190,9 +190,9 @@ description = "Cross-server Chromium acceptance on DynamoDB Local (Docker requir
 run = "bash hex/datadeft_auth/scripts/dynamodb_compatibility.sh browser"
 
 [tasks.aws-acceptance]
-description = "Maintainer-only AWS sandbox smoke (requires --preflight or --live)"
-dir = "hex/datadeft_auth"
-run = "mix run scripts/aws_acceptance.exs"
+description = "Maintainer-only AWS key-rotation smoke (requires --preflight or --live)"
+dir = "hex/examples/aws_transports"
+run = "mix run scripts/rotation_smoke.exs"
 
 [tasks.verify]
 description = "Full verification: Rust + browser + Elixir + formal models + release/workflow checks"
