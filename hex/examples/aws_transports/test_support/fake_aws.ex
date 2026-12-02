@@ -7,6 +7,8 @@ defmodule AwsTransports.FakeAws do
   #   fail: an operation that answers HTTP 500
   #   lost_write: true makes UpdateItem answer 200 without counting
 
+  alias DatadeftAuth.Test.AwsCredentials
+
   @region "eu-central-1"
   @table "dd-auth-acceptance-table"
   @secret "dd-auth-acceptance-secret"
@@ -24,38 +26,19 @@ defmodule AwsTransports.FakeAws do
   end
 
   # A real CredentialSource whose ECS endpoint answers with synthetic
-  # temporary credentials (session token "synthetic"), or fails.
-  def credential_source(name, result \\ :ok) do
-    seams = [ecs_relative_uri: "/synthetic", http: ecs(result)]
+  # temporary credentials (session token "synthetic", which signed?/2
+  # expects), or fails.
+  def credential_source(name, result \\ :ok)
+  def credential_source(name, :ok), do: AwsCredentials.child_spec(name, token: "synthetic")
 
-    %{
-      id: {DatadeftAuth.AWS.CredentialSource, name},
-      start:
-        {DatadeftAuth.AWS.CredentialSource, :start_link,
-         [[name: name, source: :instance_role], seams]}
-    }
-  end
+  def credential_source(name, :fail),
+    do: AwsCredentials.child_spec(name, http: fn _, _, _, _, _ -> {:ok, 500, [], ""} end)
 
   # Smoke seam: start the synthetic source under the configured name.
-  def start_credentials(result \\ :ok) do
+  def start_credentials(result) do
     fn config ->
       ExUnit.Callbacks.stop_supervised({DatadeftAuth.AWS.CredentialSource, config.credentials})
       ExUnit.Callbacks.start_supervised(credential_source(config.credentials, result))
-    end
-  end
-
-  defp ecs(:fail), do: fn _, _, _, _, _ -> {:ok, 500, [], ""} end
-
-  defp ecs(:ok) do
-    fn :get, "http://169.254.170.2/synthetic", [], "", _ ->
-      expiration = DateTime.utc_now() |> DateTime.add(3_600) |> DateTime.to_iso8601()
-
-      json(200, %{
-        "AccessKeyId" => "synthetic",
-        "SecretAccessKey" => "synthetic",
-        "Token" => "synthetic",
-        "Expiration" => expiration
-      })
     end
   end
 

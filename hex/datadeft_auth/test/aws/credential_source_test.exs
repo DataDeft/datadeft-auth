@@ -3,6 +3,7 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
 
   alias DatadeftAuth.AWS.CredentialSource
   alias DatadeftAuth.AWS.CredentialSource.SSOProfile
+  alias DatadeftAuth.Test.AwsCredentials
 
   @now 1_900_000_000
   @imds "http://169.254.169.254"
@@ -428,13 +429,15 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
     test "a portal 401 refreshes the token once and retries once", %{tmp_dir: dir} do
       config(dir, session_profile())
 
-      cache(dir, "corp", %{
+      revoked = %{
         "accessToken" => "revoked",
         "expiresAt" => iso(@now + 3_600),
         "refreshToken" => "r",
         "clientId" => "c",
         "clientSecret" => "s"
-      })
+      }
+
+      cache(dir, "corp", revoked)
 
       http = fn
         :get, @portal, [{"x-amz-sso_bearer_token", "revoked"}], _, _ ->
@@ -449,13 +452,7 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
 
       assert {:ok, %{access_key_id: "RetriedKey"}} = CredentialSource.fetch(start_sso(dir, http))
 
-      cache(dir, "corp", %{
-        "accessToken" => "revoked",
-        "expiresAt" => iso(@now + 3_600),
-        "refreshToken" => "r",
-        "clientId" => "c",
-        "clientSecret" => "s"
-      })
+      cache(dir, "corp", revoked)
 
       test = self()
 
@@ -569,11 +566,7 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
     {source, seams} = Keyword.pop!(opts, :source)
     seams = Keyword.put_new(seams, :clock, fn -> @now end)
 
-    start_supervised!(%{
-      id: {CredentialSource, name},
-      start: {CredentialSource, :start_link, [[name: name, source: source], seams]}
-    })
-
+    start_supervised!(AwsCredentials.spec(name, source, seams))
     name
   end
 

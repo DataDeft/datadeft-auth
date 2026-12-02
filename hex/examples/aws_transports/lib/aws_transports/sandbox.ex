@@ -47,15 +47,17 @@ defmodule AwsTransports.Sandbox do
 
   defp credential_source(_), do: {:error, :configuration}
 
-  # Start the source and wait for its first credentials. The `:credentials`
-  # seam replaces the source start in tests.
+  # Start the source and wait for its first credentials, as one step. The
+  # `:credentials` seam replaces the source start in tests.
   def start_credentials(config, seams) do
     start = Keyword.get(seams, :credentials, &start_source/1)
 
-    with {:ok, _} <- start.(config),
-         {:ok, _} <- CredentialSource.fetch(config.credentials) do
-      :ok
-    end
+    step("temporary credentials from the configured source", fn ->
+      with {:ok, _} <- start.(config),
+           {:ok, _} <- CredentialSource.fetch(config.credentials) do
+        :ok
+      end
+    end)
   end
 
   defp start_source(config),

@@ -49,10 +49,7 @@ defmodule AwsTransports.TransportSmoke do
     text = "Synthetic transport smoke. This message contains no authentication link."
     now = System.system_time(:second)
 
-    with {:ok, _} <-
-           Sandbox.step("temporary credentials from the configured source", fn ->
-             Sandbox.start_credentials(config, seams)
-           end),
+    with {:ok, _} <- Sandbox.start_credentials(config, seams),
          {:ok, stack} <-
            Sandbox.step(
              "load Secrets Manager keys and configure auth repository and outbox",

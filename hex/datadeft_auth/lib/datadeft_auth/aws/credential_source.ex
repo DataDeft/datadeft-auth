@@ -193,7 +193,7 @@ defmodule DatadeftAuth.AWS.CredentialSource do
   def handle_continue(:refresh, state), do: {:noreply, refresh(state)}
 
   @impl true
-  def handle_info(:refresh, state), do: {:noreply, refresh(%{state | timer: nil})}
+  def handle_info(:refresh, state), do: {:noreply, refresh(state)}
   def handle_info(_, state), do: {:noreply, state}
 
   @impl true

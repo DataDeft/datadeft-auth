@@ -3,6 +3,7 @@ defmodule DatadeftAuth.AWS.CredentialSourceEnvTest do
   use ExUnit.Case, async: false
 
   alias DatadeftAuth.AWS.CredentialSource
+  alias DatadeftAuth.Test.AwsCredentials
 
   @vars ~w(AWS_CONTAINER_CREDENTIALS_RELATIVE_URI AWS_CONTAINER_CREDENTIALS_FULL_URI AWS_WEB_IDENTITY_TOKEN_FILE)
 
@@ -27,11 +28,7 @@ defmodule DatadeftAuth.AWS.CredentialSourceEnvTest do
       {:ok, 500, [], ""}
     end
 
-    start_supervised!(%{
-      id: {CredentialSource, :env_ecs},
-      start:
-        {CredentialSource, :start_link, [[name: :env_ecs, source: :instance_role], [http: http]]}
-    })
+    start_supervised!(AwsCredentials.spec(:env_ecs, :instance_role, http: http))
 
     assert {:error, :unavailable} = CredentialSource.fetch(:env_ecs)
     assert_received {:http, :get, "http://169.254.170.2/v2/credentials/task"}

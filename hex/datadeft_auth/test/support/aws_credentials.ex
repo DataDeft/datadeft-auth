@@ -18,11 +18,14 @@ defmodule DatadeftAuth.Test.AwsCredentials do
 
   def child_spec(name, opts \\ []) do
     http = Keyword.get_lazy(opts, :http, fn -> ecs(opts) end)
-    seams = [ecs_relative_uri: @path, http: http]
+    spec(name, :instance_role, ecs_relative_uri: @path, http: http)
+  end
 
+  # Any source with test seams. The id is what stop_supervised/1 expects.
+  def spec(name, source, seams) do
     %{
       id: {CredentialSource, name},
-      start: {CredentialSource, :start_link, [[name: name, source: :instance_role], seams]}
+      start: {CredentialSource, :start_link, [[name: name, source: source], seams]}
     }
   end
 

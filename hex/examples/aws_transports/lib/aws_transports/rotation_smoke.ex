@@ -40,10 +40,7 @@ defmodule AwsTransports.RotationSmoke do
     subject = "Datadeft auth sandbox smoke " <> run_id
     IO.puts("Acceptance run: " <> run_id)
 
-    with {:ok, _} <-
-           Sandbox.step("temporary credentials from the configured source", fn ->
-             Sandbox.start_credentials(config, seams)
-           end),
+    with {:ok, _} <- Sandbox.start_credentials(config, seams),
          {:ok, {old, rotated}} <-
            Sandbox.step(
              "Secrets Manager AWSCURRENT and AWSPREVIOUS over signed regional HTTPS",

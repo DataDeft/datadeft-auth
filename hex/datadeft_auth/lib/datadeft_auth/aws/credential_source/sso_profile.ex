@@ -58,16 +58,14 @@ defmodule DatadeftAuth.AWS.CredentialSource.SSOProfile do
     with {:ok, cache, expires} <- read_cache(profile.cache),
          {:ok, token, cache} <- token(profile, cache, expires, http, clock.()) do
       case role_credentials(profile, token, http) do
-        {:error, :unauthorized} when profile.refreshable ->
-          with {:ok, token, _} <- refresh(profile, cache, http, clock.()),
+        {:error, :unauthorized} ->
+          with true <- profile.refreshable,
+               {:ok, token, _} <- refresh(profile, cache, http, clock.()),
                {:ok, _, _} = ok <- role_credentials(profile, token, http) do
             ok
           else
             _ -> {:error, :sso_login_required}
           end
-
-        {:error, :unauthorized} ->
-          {:error, :sso_login_required}
 
         result ->
           result
@@ -283,29 +281,23 @@ defmodule DatadeftAuth.AWS.CredentialSource.SSOProfile do
     query = URI.encode_query(account_id: profile.account, role_name: profile.role)
     url = "https://" <> Region.host("portal.sso", profile.region) <> "/federation/credentials?"
 
-    case http.(:get, url <> query, [{"x-amz-sso_bearer_token", token}], "", @timeout) do
-      {:ok, 200, _, body} ->
-        with {:ok,
-              %{
-                "roleCredentials" => %{
-                  "accessKeyId" => access,
-                  "secretAccessKey" => secret,
-                  "sessionToken" => session,
-                  "expiration" => expiration
-                }
-              }} <- Jason.decode(body),
-             true <- is_integer(expiration) and expiration > 0,
-             {:ok, %Credentials{} = credentials} <- Credentials.new(access, secret, session) do
-          {:ok, credentials, div(expiration, 1_000)}
-        else
-          _ -> {:error, :unavailable}
-        end
-
-      {:ok, status, _, _} when status in [401, 403] ->
-        {:error, :unauthorized}
-
-      _ ->
-        {:error, :unavailable}
+    with {:ok, 200, _, body} <-
+           http.(:get, url <> query, [{"x-amz-sso_bearer_token", token}], "", @timeout),
+         {:ok,
+          %{
+            "roleCredentials" => %{
+              "accessKeyId" => access,
+              "secretAccessKey" => secret,
+              "sessionToken" => session,
+              "expiration" => expiration
+            }
+          }} <- Jason.decode(body),
+         true <- is_integer(expiration) and expiration > 0,
+         {:ok, %Credentials{} = credentials} <- Credentials.new(access, secret, session) do
+      {:ok, credentials, div(expiration, 1_000)}
+    else
+      {:ok, status, _, _} when status in [401, 403] -> {:error, :unauthorized}
+      _ -> {:error, :unavailable}
     end
   end
 end
