@@ -68,6 +68,11 @@ no external command. No new dependencies.
   callers get `{:error, :unavailable}` at once instead of retrying.
 - **Refresh.** 5 minutes before expiry and at least hourly. A failed refresh
   keeps serving credentials that are still usable.
+- **SSO token refresh needs inets 9.6.1 or later.** Older OTP `inets` can
+  resend a POST after `503` with `Retry-After`, and the OIDC refresh may rotate
+  the refresh token. On those versions the SSO source never sends that POST:
+  it uses the cached SSO token while more than 60 seconds remain, then reports
+  `:sso_login_required` until the next SSO login.
 - **Expired-token rejection.** If AWS answers `ExpiredTokenException`, the
   client refreshes once and resends the request once with new credentials. AWS
   checks the token before running the operation, so the rejected request did
