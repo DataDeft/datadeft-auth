@@ -5,22 +5,19 @@ defmodule DatadeftAuth.AWS.CredentialSourceEnvTest do
   alias DatadeftAuth.AWS.CredentialSource
   alias DatadeftAuth.Test.AwsCredentials
 
-  @vars ~w(AWS_CONTAINER_CREDENTIALS_RELATIVE_URI AWS_CONTAINER_CREDENTIALS_FULL_URI AWS_WEB_IDENTITY_TOKEN_FILE)
+  @ecs_uri "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI"
 
   setup do
-    saved = Map.new(@vars, &{&1, System.get_env(&1)})
-    Enum.each(@vars, &System.delete_env/1)
+    saved = System.get_env(@ecs_uri)
+    System.delete_env(@ecs_uri)
 
     on_exit(fn ->
-      Enum.each(saved, fn
-        {var, nil} -> System.delete_env(var)
-        {var, value} -> System.put_env(var, value)
-      end)
+      if is_nil(saved), do: System.delete_env(@ecs_uri), else: System.put_env(@ecs_uri, saved)
     end)
   end
 
-  test "the ECS agent path selects the task role" do
-    System.put_env("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI", "/v2/credentials/task")
+  test "explicit ECS uses the agent path and never tries EC2 after an outage" do
+    System.put_env(@ecs_uri, "/v2/credentials/task")
     test = self()
 
     http = fn method, url, _, _, _ ->
@@ -28,26 +25,45 @@ defmodule DatadeftAuth.AWS.CredentialSourceEnvTest do
       {:ok, 500, [], ""}
     end
 
-    start_supervised!(AwsCredentials.spec(:env_ecs, :instance_role, http: http))
+    start_supervised!(AwsCredentials.spec(:env_ecs, :ecs_task_role, http: http))
 
     assert {:error, :unavailable} = CredentialSource.fetch(:env_ecs)
     assert_received {:http, :get, "http://169.254.170.2/v2/credentials/task"}
     refute_received {:http, _, "http://169.254.169.254" <> _}
   end
 
-  test "EKS pod identity or IRSA refuses to start instead of using the node role" do
-    http = fn _, _, _, _, _ -> flunk("must not request") end
+  test "explicit ECS refuses a missing, empty or invalid agent path before any request" do
+    test = self()
 
-    for {var, value} <- [
-          {"AWS_CONTAINER_CREDENTIALS_FULL_URI", "http://169.254.170.23/v1/credentials"},
-          {"AWS_WEB_IDENTITY_TOKEN_FILE", "/var/run/secrets/token"}
-        ] do
-      System.put_env(var, value)
+    http = fn method, url, _, _, _ ->
+      send(test, {:http, method, url})
+      {:error, :unavailable}
+    end
+
+    # The setup left the path unset for the first attempt.
+    for value <- [nil, "", "https://other.example/credentials"] do
+      if value, do: System.put_env(@ecs_uri, value)
 
       assert {:error, :invalid_config} =
-               CredentialSource.start_link([name: :env_eks, source: :instance_role], http: http)
-
-      System.delete_env(var)
+               CredentialSource.start_link([name: :env_ecs, source: :ecs_task_role], http: http)
     end
+
+    refute_received {:http, _, _}
+  end
+
+  test "explicit EC2 uses IMDSv2 even when an ECS agent path is present" do
+    System.put_env(@ecs_uri, "/v2/credentials/task")
+    test = self()
+
+    http = fn method, url, _, _, _ ->
+      send(test, {:http, method, url})
+      {:error, :timeout}
+    end
+
+    start_supervised!(AwsCredentials.spec(:env_ec2, :ec2_instance_profile, http: http))
+
+    assert {:error, :unavailable} = CredentialSource.fetch(:env_ec2)
+    assert_received {:http, :put, "http://169.254.169.254/latest/api/token"}
+    refute_received {:http, _, _}
   end
 end

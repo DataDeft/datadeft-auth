@@ -80,8 +80,8 @@ build without Finch.
    DynamoDB, SES and Secrets Manager stages using synthetic data. The gate
    stays open until a maintainer runs it against AWS and confirms inbox delivery.
 2. **Finch on ECS:** from a sandbox task matching the intended deployment,
-   run the example's `mise run smoke -- finch --preflight --instance-role` and
-   then `--live --instance-role` on the exact candidate, so the task role is the
+   run the example's `mise run smoke -- finch --preflight --ecs-task-role` and
+   then `--live --ecs-task-role` on the exact candidate, so the task role is the
    credential path under test.
    Confirm inbox delivery, not just SES acceptance. Under representative
    concurrency, record handshake/reuse counts, checkout wait, p95/p99 and

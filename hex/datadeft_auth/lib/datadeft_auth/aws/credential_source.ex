@@ -3,11 +3,11 @@ defmodule DatadeftAuth.AWS.CredentialSource do
   The only way to give `DatadeftAuth.AWS.Client` credentials. A supervised
   process obtains temporary credentials from one source and keeps them fresh:
 
-    * `:instance_role`: the ECS task role when the ECS agent has set
-      `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`, otherwise the EC2 instance
-      profile through IMDSv2. A failing ECS lookup does not fall back to EC2,
-      and an EKS pod identity (Pod Identity or IRSA variables set) refuses to
-      start rather than use the node's role.
+    * `:ecs_task_role`: the ECS task role. The ECS agent must provide a valid
+      `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI` or startup fails. Never uses
+      EC2 instance metadata.
+    * `:ec2_instance_profile`: the EC2 instance profile through IMDSv2 only.
+      Use this for services running directly on EC2, not ECS or EKS.
     * `{:sso_profile, name}`: an IAM Identity Center profile in
       `~/.aws/config`, using the token cache an SSO login writes to
       `~/.aws/sso/cache`. Expiring `sso_session` tokens are refreshed and
@@ -15,11 +15,12 @@ defmodule DatadeftAuth.AWS.CredentialSource do
       the cached token is no longer usable. Profiles with static keys,
       `credential_process`, assume-role or web identity settings are refused.
 
-  There is no way to pass keys directly, and nothing is executed. Add the
-  source before anything that uses the client:
+  The configuration selects exactly one source. There is no autodetection
+  or fallback, no way to pass keys directly, and nothing is executed. Add
+  the source before anything that uses the client:
 
       children = [
-        {DatadeftAuth.AWS.CredentialSource, name: MyApp.AwsCredentials, source: :instance_role},
+        {DatadeftAuth.AWS.CredentialSource, name: MyApp.AwsCredentials, source: :ecs_task_role},
         MyApp.Repo
       ]
 
@@ -48,7 +49,7 @@ defmodule DatadeftAuth.AWS.CredentialSource do
   @call_timeout 20_000
 
   @type name :: atom()
-  @type source :: :instance_role | {:sso_profile, String.t()}
+  @type source :: :ecs_task_role | :ec2_instance_profile | {:sso_profile, String.t()}
 
   @doc false
   def child_spec(opts) do
@@ -58,7 +59,8 @@ defmodule DatadeftAuth.AWS.CredentialSource do
   @doc """
   Start a source registered under `:name` (an atom, also the `Client.new/3`
   argument) for `:source`. Returns `{:error, :invalid_config}` for a bad name
-  or source, an unreadable SSO profile, or an unsupported profile type.
+  or source, a missing or invalid ECS path, or an unreadable or unsupported
+  SSO profile.
   """
   @spec start_link(keyword()) :: GenServer.on_start() | {:error, :invalid_config}
   def start_link(opts), do: start_link(opts, [])
@@ -88,10 +90,13 @@ defmodule DatadeftAuth.AWS.CredentialSource do
 
   # {module, function, args} rather than a closure, so a code reload never
   # leaves the process holding a fun from a purged module.
-  defp fetcher(:instance_role, seams) do
+  defp fetcher(:ecs_task_role, seams) do
     with {:ok, path} <- InstanceRole.ecs_path(seams[:ecs_relative_uri]),
-         do: {:ok, {InstanceRole, :fetch, [path, seams[:http]]}}
+         do: {:ok, {InstanceRole, :fetch_ecs, [path, seams[:http]]}}
   end
+
+  defp fetcher(:ec2_instance_profile, seams),
+    do: {:ok, {InstanceRole, :fetch_ec2, [seams[:http]]}}
 
   defp fetcher({:sso_profile, name}, seams) do
     with {:ok, dir} <- aws_dir(seams[:aws_dir]),

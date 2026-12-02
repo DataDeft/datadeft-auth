@@ -18,7 +18,7 @@ defmodule DatadeftAuth.Test.AwsCredentials do
 
   def child_spec(name, opts \\ []) do
     http = Keyword.get_lazy(opts, :http, fn -> ecs(opts) end)
-    spec(name, :instance_role, ecs_relative_uri: @path, http: http)
+    spec(name, :ecs_task_role, ecs_relative_uri: @path, http: http)
   end
 
   # Any source with test seams. The id is what stop_supervised/1 expects.

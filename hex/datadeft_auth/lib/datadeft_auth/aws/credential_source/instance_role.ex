@@ -1,9 +1,8 @@
 defmodule DatadeftAuth.AWS.CredentialSource.InstanceRole do
   @moduledoc false
 
-  # ECS task role when the ECS agent has set the container credentials path,
-  # otherwise the EC2 instance profile through IMDSv2. A failing ECS lookup
-  # never falls back to EC2: on ECS-on-EC2 that would be the host's role.
+  # The configured source selects one endpoint. An ECS lookup must never
+  # fall back to EC2, which could return the host's role on ECS-on-EC2.
 
   alias DatadeftAuth.AWS.Credentials
 
@@ -15,17 +14,9 @@ defmodule DatadeftAuth.AWS.CredentialSource.InstanceRole do
   @imds_token ~r/\A[\x21-\x7e]{1,1024}\z/
 
   # The ECS agent sets the relative URI in every container with a task role.
-  # The two EKS variables are only checked: a pod whose role comes from Pod
-  # Identity or IRSA must not silently get the node's role from IMDS, so the
-  # source refuses to start there instead.
-  @spec ecs_path(:environment | nil | binary()) ::
-          {:ok, nil | binary()} | {:error, :invalid_config}
-  def ecs_path(:environment) do
-    path = System.get_env("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI")
-    if path in [nil, ""] and eks_identity?(), do: {:error, :invalid_config}, else: ecs_path(path)
-  end
-
-  def ecs_path(path) when path in [nil, ""], do: {:ok, nil}
+  @spec ecs_path(:environment | nil | binary()) :: {:ok, binary()} | {:error, :invalid_config}
+  def ecs_path(:environment),
+    do: ecs_path(System.get_env("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI"))
 
   def ecs_path(path) when is_binary(path) do
     if Regex.match?(@path, path), do: {:ok, path}, else: {:error, :invalid_config}
@@ -33,19 +24,9 @@ defmodule DatadeftAuth.AWS.CredentialSource.InstanceRole do
 
   def ecs_path(_), do: {:error, :invalid_config}
 
-  defp eks_identity? do
-    Enum.any?(
-      ["AWS_CONTAINER_CREDENTIALS_FULL_URI", "AWS_WEB_IDENTITY_TOKEN_FILE"],
-      &(System.get_env(&1) not in [nil, ""])
-    )
-  end
-
-  @spec fetch(nil | binary(), function()) ::
+  @spec fetch_ecs(binary(), function()) ::
           {:ok, Credentials.t(), non_neg_integer()} | {:error, :unavailable}
-  def fetch(nil, http), do: ec2(http)
-  def fetch(path, http), do: ecs(path, http)
-
-  defp ecs(path, http) do
+  def fetch_ecs(path, http) do
     with {:ok, 200, _, body} <- http.(:get, @ecs <> path, [], "", @timeout),
          {:ok, %{} = document} <- Jason.decode(body) do
       credentials(document)
@@ -55,7 +36,9 @@ defmodule DatadeftAuth.AWS.CredentialSource.InstanceRole do
   end
 
   # IMDSv2 only: no metadata request is made without a session token.
-  defp ec2(http) do
+  @spec fetch_ec2(function()) ::
+          {:ok, Credentials.t(), non_neg_integer()} | {:error, :unavailable}
+  def fetch_ec2(http) do
     with {:ok, 200, _, token} <-
            http.(
              :put,

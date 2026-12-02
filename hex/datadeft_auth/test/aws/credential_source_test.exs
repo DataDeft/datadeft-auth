@@ -29,7 +29,7 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
         end
       end
 
-      name = start_source(source: :instance_role, ecs_relative_uri: nil, http: http)
+      name = start_source(source: :ec2_instance_profile, http: http)
       assert {:ok, credentials} = CredentialSource.fetch(name)
       assert credentials.access_key_id == "Ec2Key"
       assert credentials.session_token == "token-Ec2Key"
@@ -61,7 +61,7 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
           answer
         end
 
-        name = start_source(source: :instance_role, ecs_relative_uri: nil, http: http)
+        name = start_source(source: :ec2_instance_profile, http: http)
         assert {:error, :unavailable} = CredentialSource.fetch(name)
         assert_received {:http, :put, @imds <> "/latest/api/token"}
         refute_received {:http, :get, _}
@@ -77,7 +77,7 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
       end
 
       name =
-        start_source(source: :instance_role, ecs_relative_uri: "/v2/credentials/abc", http: ok)
+        start_source(source: :ecs_task_role, ecs_relative_uri: "/v2/credentials/abc", http: ok)
 
       assert {:ok, %{access_key_id: "EcsKey"}} = CredentialSource.fetch(name)
       assert_received {:http, :get, "http://169.254.170.2/v2/credentials/abc", []}
@@ -89,7 +89,7 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
 
       name =
         start_source(
-          source: :instance_role,
+          source: :ecs_task_role,
           ecs_relative_uri: "/v2/credentials/abc",
           http: failing
         )
@@ -119,7 +119,7 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
             {:ok, 200, [], body}
         end
 
-        name = start_source(source: :instance_role, ecs_relative_uri: nil, http: http)
+        name = start_source(source: :ec2_instance_profile, http: http)
         assert {:error, :unavailable} = CredentialSource.fetch(name), body
       end
 
@@ -129,7 +129,7 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
           :get, _, _, _, _ -> {:ok, 200, [], roles}
         end
 
-        name = start_source(source: :instance_role, ecs_relative_uri: nil, http: http)
+        name = start_source(source: :ec2_instance_profile, http: http)
         assert {:error, :unavailable} = CredentialSource.fetch(name)
       end
     end
@@ -138,8 +138,10 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
       http = fn _, _, _, _, _ -> flunk("must not request") end
 
       for {source, seams} <- [
-            {:instance_role, [ecs_relative_uri: "relative/path"]},
-            {:instance_role, [ecs_relative_uri: "/with space"]},
+            {:ecs_task_role, [ecs_relative_uri: "relative/path"]},
+            {:ecs_task_role, [ecs_relative_uri: "/with space"]},
+            {:instance_role, [ecs_relative_uri: "/v2/credentials/abc"]},
+            {nil, []},
             {:static_keys, []},
             {{:access_key, "AKIA", "secret"}, []},
             {{:sso_profile, "../escape"}, []}
@@ -153,8 +155,17 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
 
       for name <- [nil, true, "string"] do
         assert {:error, :invalid_config} =
-                 CredentialSource.start_link([name: name, source: :instance_role], http: http)
+                 CredentialSource.start_link([name: name, source: :ecs_task_role], http: http)
       end
+    end
+
+    test "start_link/1 refuses multiple configured sources" do
+      assert {:error, :invalid_config} =
+               CredentialSource.start_link(
+                 name: unique(),
+                 source: :ec2_instance_profile,
+                 source: :ecs_task_role
+               )
     end
 
     test "start_link/1 accepts only a name and a source, never a test seam" do
@@ -165,7 +176,7 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
             aws_dir: "/nonexistent"
           ] do
         assert {:error, :invalid_config} =
-                 CredentialSource.start_link([seam, name: unique(), source: :instance_role])
+                 CredentialSource.start_link([seam, name: unique(), source: :ecs_task_role])
       end
     end
   end
@@ -196,7 +207,7 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
     end
 
     test "serves the cache without I/O, refreshes near expiry, fails closed after it", ctx do
-      name = start_source(ctx, source: :instance_role, ecs_relative_uri: "/x")
+      name = start_source(ctx, source: :ecs_task_role, ecs_relative_uri: "/x")
       assert {:ok, %{access_key_id: "Key1"}} = CredentialSource.fetch(name)
       assert {:ok, %{access_key_id: "Key1"}} = CredentialSource.fetch(name)
       assert Agent.get(ctx.calls, & &1) == 1
@@ -221,7 +232,7 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
     end
 
     test "waiting callers share one refresh", ctx do
-      name = start_source(ctx, source: :instance_role, ecs_relative_uri: "/x")
+      name = start_source(ctx, source: :ecs_task_role, ecs_relative_uri: "/x")
       assert {:ok, %{access_key_id: "Key1"}} = CredentialSource.fetch(name)
 
       Agent.update(ctx.mode, fn _ -> {:slow, 200} end)
@@ -234,7 +245,7 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
 
     test "right after a failed refresh, callers fail fast instead of each retrying", ctx do
       Agent.update(ctx.mode, fn _ -> :fail end)
-      name = start_source(ctx, source: :instance_role, ecs_relative_uri: "/x")
+      name = start_source(ctx, source: :ecs_task_role, ecs_relative_uri: "/x")
       settle(name)
       assert %{ready: false, last_error: :unavailable} = CredentialSource.status(name)
 
@@ -244,7 +255,7 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
     end
 
     test "a rejection refreshes only while the rejected credentials are still current", ctx do
-      name = start_source(ctx, source: :instance_role, ecs_relative_uri: "/x")
+      name = start_source(ctx, source: :ecs_task_role, ecs_relative_uri: "/x")
       {:ok, first} = CredentialSource.fetch(name)
       :ok = CredentialSource.rejected(name, first)
       {:ok, second} = CredentialSource.fetch(name)
@@ -256,7 +267,7 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
     end
 
     test "a stopped source fails closed and its state holds no secrets", ctx do
-      name = start_source(ctx, source: :instance_role, ecs_relative_uri: "/x")
+      name = start_source(ctx, source: :ecs_task_role, ecs_relative_uri: "/x")
       {:ok, credentials} = CredentialSource.fetch(name)
       refute inspect(:sys.get_state(name)) =~ credentials.secret_access_key
       refute inspect(:sys.get_state(name)) =~ credentials.session_token

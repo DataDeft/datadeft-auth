@@ -45,8 +45,10 @@ with `mise -C hex/examples/aws_transports run deps`.
 Credentials come from the library's credential source, never from keys or
 `AWS_*` credential variables. Pass `--sso-profile NAME` for a sandbox IAM
 Identity Center profile in `~/.aws/config` with an active sign-in (the token
-cache in `~/.aws/sso/cache`), or `--instance-role` on ECS or EC2. Do not use
-shell tracing or HTTP debug logs. Supply these local settings:
+cache in `~/.aws/sso/cache`), `--ecs-task-role` on ECS, or
+`--ec2-instance-profile` when running directly on EC2. Choose exactly one;
+there is no fallback. Do not use shell tracing or HTTP debug logs. Supply
+these local settings:
 
 | Variable | Value |
 | --- | --- |

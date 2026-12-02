@@ -26,7 +26,10 @@ defmodule AwsTransports.RotationSmoke do
   end
 
   def run(_, _, _),
-    do: Sandbox.fail("expected --preflight or --live, then --sso-profile NAME or --instance-role")
+    do:
+      Sandbox.fail(
+        "expected --preflight or --live, then --sso-profile NAME, --ecs-task-role, or --ec2-instance-profile"
+      )
 
   defp configure(env, credential_args, client) do
     with {:ok, config} <- Sandbox.config(env, credential_args),

@@ -21,7 +21,7 @@ once per request:
 alias AwsTransports.{Stack, Transport}
 
 # In the supervision tree, before the stack's users:
-#   {DatadeftAuth.AWS.CredentialSource, name: MyApp.AwsCredentials, source: :instance_role}
+#   {DatadeftAuth.AWS.CredentialSource, name: MyApp.AwsCredentials, source: :ecs_task_role}
 # renderer is the app's SES renderer.
 {:ok, client} = Transport.client({:finch, MyApp.AwsFinch}, region, MyApp.AwsCredentials)
 # For the built-in transport instead:
@@ -72,15 +72,17 @@ which lives here too. Both commands share `AwsTransports.Sandbox` for the
 sandbox acknowledgement, resource-name prefix, credential choice and step
 reporting, and keep their own checks. `mix test` covers both without AWS.
 
-Credentials come from a `DatadeftAuth.AWS.CredentialSource`, never from keys or
-`AWS_*` variables: `--sso-profile NAME` on a laptop (an IAM Identity Center
-profile with an active sign-in), or `--instance-role` on ECS or EC2.
+Credentials come from a `DatadeftAuth.AWS.CredentialSource`, never from keys
+or credential environment variables. Select one source: `--sso-profile NAME`
+on a laptop (an IAM Identity Center profile with an active sign-in),
+`--ecs-task-role` on ECS, or `--ec2-instance-profile` when running directly
+on EC2.
 
 ```sh
 mise run smoke -- httpc --preflight --sso-profile sandbox
-mise run smoke -- finch --preflight --instance-role
+mise run smoke -- finch --preflight --ecs-task-role
 # Run a mode only from an acknowledged isolated sandbox:
-mise run smoke -- finch --live --instance-role
+mise run smoke -- finch --live --ecs-task-role
 # Or run the identical operations with the built-in transport:
 mise run smoke -- httpc --live --sso-profile sandbox
 ```
@@ -90,7 +92,7 @@ live smoke first waits for temporary credentials, then issues real writes and
 submits one message per invocation. Check the matching subject in the
 controlled inbox: SES acceptance alone is not delivery. If the send fails
 ambiguously, check for that run before deciding to retry. On ECS,
-`--instance-role` uses the task role, the same path the application uses.
+`--ecs-task-role` uses the task role and never tries the EC2 host's role.
 
 ## Connection reuse on ECS
 

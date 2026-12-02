@@ -1,4 +1,4 @@
-# AWS credentials: SSO profile or instance role
+# AWS credentials: SSO profile, ECS task role, or EC2 instance profile
 
 Approval: project owner, 2026-12-01, option A ("implement A") for #45. Scope:
 the library resolves temporary credentials itself from an IAM Identity Center
@@ -17,42 +17,49 @@ no external command. No new dependencies.
    aws_credentials has no SSO; ex_aws covers both, but runs `credential_process`
    commands, needs global config and an HTTP client, and requires Elixir 1.17.
 3. **Gap.** Every application had to write its own fetch, cache and refresh code
-   for security-sensitive credentials, and could still pass static keys.
+   for security-sensitive credentials, and could still pass static keys. The
+   initial native provider also inferred EC2 when the ECS URI was missing.
+   On ECS-on-EC2 that could use the host role if IMDS was reachable. Blocking
+   host IMDS is useful, but the credential source should also fail closed.
 4. **Smallest solution.** `DatadeftAuth.AWS.CredentialSource`, a supervised
    process per source, and `Client.new(region, source_name)`. Sources:
-   `:instance_role` (ECS agent endpoint when `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`
-   is set, else IMDSv2 with no IMDSv1 fallback and no ECS-to-EC2 fallback) and
-   `{:sso_profile, name}` (reads `~/.aws/config` and the SSO token cache, calls
-   the SSO portal, refreshes `sso_session` tokens through SSO OIDC and writes the
-   cache back). All calls are plain HTTP(S) and JSON on an isolated `httpc`
-   profile: no proxy settings from the app, no redirects, 64 KiB response cap.
+   `:ecs_task_role` (requires the ECS agent's
+   `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`), `:ec2_instance_profile` (IMDSv2
+   only), and `{:sso_profile, name}` (reads `~/.aws/config` and the SSO token
+   cache, calls the SSO portal, refreshes `sso_session` tokens through SSO OIDC
+   and writes the cache back). There is no detection or fallback between
+   sources. Calls use HTTP(S) and JSON on an isolated `httpc` profile: no
+   application proxy settings, no redirects, 64 KiB response acceptance cap.
    Non-goals: static keys, `~/.aws/credentials`, `credential_process`,
-   assume-role and web identity profiles, EKS Pod Identity and IRSA (refused
-   at start rather than falling back to the node role), an SSO login
+   assume-role and web identity profiles, EKS Pod Identity and IRSA, an SSO login
    command (an SSO session starts with the usual browser sign-in that writes the
    token cache, for example `aws sso login`).
 5. **Cost.** A breaking change to `Client.new/3` before the first 0.8 release;
-   a process and an ETS table per source. Refresh failures become
-   `503`s once the cached credentials expire, so health checks should watch
+   a process and an ETS table per source. Replace the pre-release
+   `:instance_role` setting with the explicit deployment source. Refresh
+   failures become `503`s once cached credentials are unusable. Health checks
+   should watch
    `CredentialSource.status/1`. On EC2 with containers in bridge mode, IMDSv2
    needs a hop limit of 2. Size: about 630 lines of library code including
    documentation, and 580 lines of tests.
 6. **Proof.** Tests against fake metadata, portal and OIDC endpoints: IMDSv2
-   order and headers, no IMDSv1 request after a failed token, no EC2 request
-   after an ECS failure, malformed responses, cache without I/O, refresh inside
+   order and headers, no IMDSv1 request after a failed token, no network request
+   for missing or invalid ECS configuration, no EC2 request after an ECS
+   failure, malformed responses, cache without I/O, refresh inside
    the 60-second margin, failing closed after expiry, one refresh for many
    callers, an expired-token rejection resent once with new credentials, SSO
    cache file names (SHA-1 vectors), legacy and `sso_session` profiles, token
    refresh with a private atomic cache write, portal `401` retry, refusal of
    key-bearing profiles, and real-world config syntax. Live: the maintainer
-   smokes with `--sso-profile` and the Finch-on-ECS gate with `--instance-role`.
+   smokes with `--sso-profile` and the Finch-on-ECS gate with `--ecs-task-role`.
 
 ## Behavior
 
 - **Startup.** `start_link/1` takes only `:name` and `:source`. It fails for a
-  bad name or source, an unreadable or unsupported SSO profile. An unreachable
-  endpoint does not fail startup; the source keeps retrying with backoff (1 s
-  doubling to 30 s). The SSO profile in `~/.aws/config` is read once at start;
+  bad name or source, a missing or invalid ECS URI, or an unreadable or
+  unsupported SSO profile. An unreachable endpoint does not fail startup;
+  the source keeps retrying that endpoint with backoff (1 s doubling to 30 s).
+  The SSO profile in `~/.aws/config` is read once at start;
   the token cache is read at every refresh, so a new SSO login is picked up
   without a restart.
 - **Requests.** `Client` reads cached credentials from ETS with no I/O. It
@@ -65,9 +72,9 @@ no external command. No new dependencies.
   client refreshes once and resends the request once with new credentials. AWS
   checks the token before running the operation, so the rejected request did
   not execute. Unchanged credentials are not resent.
-- **Environment.** `:instance_role` reads `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`,
-  which the ECS agent sets. Without it, the source refuses to start if
-  `AWS_CONTAINER_CREDENTIALS_FULL_URI` or `AWS_WEB_IDENTITY_TOKEN_FILE` is set:
-  on EKS (Pod Identity or IRSA) IMDS would answer with the node's role, not the
-  pod's. No credential values are read from the environment. The SSO source
-  uses `~/.aws` under the user's home directory.
+- **Deployment.** Choose one source in application configuration. On ECS, use
+  `:ecs_task_role` and block task access to EC2 IMDS as a second layer
+  (on ECS-on-EC2 with `awsvpc`, set `ECS_AWSVPC_BLOCK_IMDS=true` on the agent).
+  Use `:ec2_instance_profile` only for workloads running directly on EC2, not
+  on ECS or EKS: it requests the instance's role. No credential values are read
+  from the environment. The SSO source uses `~/.aws` under the user's home directory.

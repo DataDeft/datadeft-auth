@@ -13,9 +13,11 @@ defmodule AwsTransports.SmokeTest do
 
   test "preflight validates the sandbox and makes no AWS request" do
     for {result, out, err} <- [
-          rotation(["--preflight", "--instance-role"], FakeAws.env()),
+          rotation(["--preflight", "--ecs-task-role"], FakeAws.env()),
           rotation(["--preflight", "--sso-profile", "dev"], FakeAws.env()),
-          transport(["httpc", "--preflight", "--instance-role"], FakeAws.env()),
+          transport(["httpc", "--preflight", "--ecs-task-role"], FakeAws.env()),
+          rotation(["--preflight", "--ec2-instance-profile"], FakeAws.env()),
+          transport(["finch", "--preflight", "--ec2-instance-profile"], FakeAws.env()),
           transport(["finch", "--preflight", "--sso-profile", "dev"], FakeAws.env())
         ] do
       assert :ok = result
@@ -24,6 +26,16 @@ defmodule AwsTransports.SmokeTest do
     end
 
     refute_received {:aws, _}
+  end
+
+  test "the smoke selects exactly the requested credential source" do
+    for {args, source} <- [
+          {["--ecs-task-role"], :ecs_task_role},
+          {["--ec2-instance-profile"], :ec2_instance_profile},
+          {["--sso-profile", "dev"], {:sso_profile, "dev"}}
+        ] do
+      assert {:ok, %{source: ^source}} = Sandbox.config(FakeAws.env(), args)
+    end
   end
 
   test "both smokes refuse an unacknowledged setup or credential choice before any request" do
@@ -37,11 +49,18 @@ defmodule AwsTransports.SmokeTest do
             Map.put(env, "DD_AUTH_AWS_SECRET", "arn:aws:secretsmanager:eu-central-1:0:secret:x"),
             Map.put(env, "DD_AUTH_AWS_INBOX", "Name <recipient@example.com>")
           ],
-          do: {bad, ["--instance-role"]}
+          do: {bad, ["--ecs-task-role"]}
 
-    # Credentials come only from an SSO profile or the instance role.
+    # No default, legacy alias, combined sources, or direct keys.
     bad_credentials =
-      for args <- [[], ["--sso-profile"], ["--sso-profile", ""], ["--access-key", "AKIA"]],
+      for args <- [
+            [],
+            ["--sso-profile"],
+            ["--sso-profile", ""],
+            ["--instance-role"],
+            ["--ecs-task-role", "--ec2-instance-profile"],
+            ["--access-key", "AKIA"]
+          ],
           do: {env, args}
 
     for {env, credential_args} <- bad_env ++ bad_credentials,
@@ -60,8 +79,8 @@ defmodule AwsTransports.SmokeTest do
 
   test "an unavailable credential source stops a live run before any AWS request" do
     for {result, out, err} <- [
-          rotation(["--live", "--instance-role"], FakeAws.env(), credentials: :fail),
-          transport(["httpc", "--live", "--instance-role"], FakeAws.env(), credentials: :fail)
+          rotation(["--live", "--ecs-task-role"], FakeAws.env(), credentials: :fail),
+          transport(["httpc", "--live", "--ecs-task-role"], FakeAws.env(), credentials: :fail)
         ] do
       assert {:error, "temporary credentials from the configured source"} = result
       assert err =~ "FAIL: temporary credentials from the configured source"
@@ -72,7 +91,7 @@ defmodule AwsTransports.SmokeTest do
   end
 
   test "live runs pass against a synthetic AWS" do
-    {result, out, err} = rotation(["--live", "--instance-role"], FakeAws.env())
+    {result, out, err} = rotation(["--live", "--ecs-task-role"], FakeAws.env())
     assert {:ok, ""} = {result, err}
     assert length(Regex.scan(~r/^PASS: /m, out)) == 6
     assert out =~ "Awaiting inbox confirmation for subject: Datadeft auth sandbox smoke "
@@ -82,7 +101,7 @@ defmodule AwsTransports.SmokeTest do
 
     refute_received {:aws, _}
 
-    {result, out, err} = transport(["finch", "--live", "--instance-role"], FakeAws.env())
+    {result, out, err} = transport(["finch", "--live", "--ecs-task-role"], FakeAws.env())
     assert {:ok, ""} = {result, err}
     assert length(Regex.scan(~r/^PASS: /m, out)) == 6
     assert out =~ "Check the controlled inbox for subject: Datadeft auth transport smoke "
@@ -93,7 +112,7 @@ defmodule AwsTransports.SmokeTest do
   test "only the rotation smoke requires a distinct previous secret stage" do
     for previous <- [:missing, :same] do
       {result, out, err} =
-        rotation(["--live", "--instance-role"], FakeAws.env(), previous: previous)
+        rotation(["--live", "--ecs-task-role"], FakeAws.env(), previous: previous)
 
       assert {:error, _} = result
       assert err =~ "FAIL: "
@@ -101,13 +120,13 @@ defmodule AwsTransports.SmokeTest do
     end
 
     assert {:ok, _, ""} =
-             transport(["httpc", "--live", "--instance-role"], FakeAws.env(), previous: :missing)
+             transport(["httpc", "--live", "--ecs-task-role"], FakeAws.env(), previous: :missing)
   end
 
   test "an injected AWS failure cannot produce a pass" do
     for options <- [[lost_write: true] | Enum.map(@operations, &[fail: &1])],
         {name, run} <- [rotation: &rotation/3, transport: &transport(["httpc" | &1], &2, &3)] do
-      {result, out, err} = run.(["--live", "--instance-role"], FakeAws.env(), options)
+      {result, out, err} = run.(["--live", "--ecs-task-role"], FakeAws.env(), options)
       assert {:error, _} = result, "#{name} passed with #{inspect(options)}"
       assert err =~ "FAIL: "
       refute out =~ "inbox"

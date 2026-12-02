@@ -14,8 +14,8 @@ defmodule AwsTransports.Sandbox do
 
   # Validate the settings from an environment map such as System.get_env() and
   # the credential arguments. Credentials come only from a CredentialSource:
-  # `--sso-profile NAME` on a laptop or `--instance-role` on ECS/EC2. The
-  # source starts with --live, so preflight makes no AWS request.
+  # The caller selects exactly one source. It starts with --live, so
+  # preflight makes no AWS request.
   def config(env, credential_args) when is_map(env) do
     table = Map.get(env, "DD_AUTH_AWS_TABLE", "")
     secret = Map.get(env, "DD_AUTH_AWS_SECRET", "")
@@ -40,7 +40,8 @@ defmodule AwsTransports.Sandbox do
     end
   end
 
-  defp credential_source(["--instance-role"]), do: {:ok, :instance_role}
+  defp credential_source(["--ecs-task-role"]), do: {:ok, :ecs_task_role}
+  defp credential_source(["--ec2-instance-profile"]), do: {:ok, :ec2_instance_profile}
 
   defp credential_source(["--sso-profile", name]) when is_binary(name) and name != "",
     do: {:ok, {:sso_profile, name}}

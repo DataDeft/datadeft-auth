@@ -30,7 +30,7 @@ defmodule AwsTransports.TransportSmoke do
   def run(_, _, _),
     do:
       Sandbox.fail(
-        "use httpc or finch, --preflight or --live, then --sso-profile NAME or --instance-role"
+        "use httpc or finch, --preflight or --live, then --sso-profile NAME, --ecs-task-role, or --ec2-instance-profile"
       )
 
   defp start_client({:finch, name} = mode, region, credentials) do

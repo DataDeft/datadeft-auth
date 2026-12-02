@@ -29,21 +29,30 @@ the owner's instruction to complete all remaining parity features in draft #45.
 ## Setup
 
 Add `{:aws_signature, "~> 0.4.3"}` to the application's dependencies. Start a
-credential source before anything that uses the client, then pass its name:
+credential source before anything that uses the client, then pass its name.
+Set the source explicitly in your application's configuration:
 
 ```elixir
-# On ECS or EC2. On a laptop: source: {:sso_profile, "dev"}
+# config/runtime.exs for an ECS deployment
+config :my_app, :aws_credential_source, :ecs_task_role
+```
+
+```elixir
+# In the application's supervisor setup
+source = Application.fetch_env!(:my_app, :aws_credential_source)
+
 children = [
-  {DatadeftAuth.AWS.CredentialSource, name: MyApp.AwsCredentials, source: :instance_role}
+  {DatadeftAuth.AWS.CredentialSource, name: MyApp.AwsCredentials, source: source}
   # ... then the children that build and use the client
 ]
 
 {:ok, client} = DatadeftAuth.AWS.Client.new("eu-central-1", MyApp.AwsCredentials)
 ```
 
-There is no way to pass keys. `:instance_role` uses the ECS task role, or the
-EC2 instance profile through IMDSv2. `{:sso_profile, name}` uses an IAM Identity
-Center profile and its signed-in token cache. Watch
+Choose `:ecs_task_role` on ECS, `:ec2_instance_profile` when running directly
+on EC2 (IMDSv2 only), or `{:sso_profile, name}` for an IAM Identity Center
+profile and its signed-in token cache. There are no direct keys, no default
+source, and no fallback. Watch
 `DatadeftAuth.AWS.CredentialSource.status/1` in health checks. See
 [AWS-CREDENTIALS.md](AWS-CREDENTIALS.md) for refresh and failure behavior.
 Never log credential values, raw Finch telemetry metadata, or wire traffic.
