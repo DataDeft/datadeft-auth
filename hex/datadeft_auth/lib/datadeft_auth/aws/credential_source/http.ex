@@ -28,7 +28,7 @@ defmodule DatadeftAuth.AWS.CredentialSource.HTTP do
              @profile
            ),
          true <- byte_size(response) <= @max_body do
-      {:ok, status, normalize(response_headers), response}
+      {:ok, status, HTTPS.normalize(response_headers), response}
     else
       _ -> {:error, :unavailable}
     end
@@ -46,7 +46,7 @@ defmodule DatadeftAuth.AWS.CredentialSource.HTTP do
     end
   end
 
-  defp request(:get, url, headers, _), do: {String.to_charlist(url), charlists(headers)}
+  defp request(:get, url, headers, _), do: {String.to_charlist(url), HTTPS.charlists(headers)}
 
   defp request(_, url, headers, body) do
     {type, headers} =
@@ -55,11 +55,8 @@ defmodule DatadeftAuth.AWS.CredentialSource.HTTP do
         nil -> {"application/octet-stream", headers}
       end
 
-    {String.to_charlist(url), charlists(headers), String.to_charlist(type), body}
+    {String.to_charlist(url), HTTPS.charlists(headers), String.to_charlist(type), body}
   end
-
-  defp charlists(headers),
-    do: Enum.map(headers, fn {k, v} -> {String.to_charlist(k), String.to_charlist(v)} end)
 
   # Link-local metadata endpoints answer within a second; the SSO endpoints are
   # remote TLS hosts, so they get a longer connect budget.
@@ -68,27 +65,6 @@ defmodule DatadeftAuth.AWS.CredentialSource.HTTP do
     connect = if tls?, do: min(timeout, 3_000), else: min(timeout, 1_000)
     base = [timeout: timeout, connect_timeout: connect, autoredirect: false]
     base = if HTTPS.supported?(), do: [{:autoretry, 0} | base], else: base
-
-    case tls? do
-      true ->
-        ssl = [
-          verify: :verify_peer,
-          cacerts: :public_key.cacerts_get(),
-          customize_hostname_check: [
-            match_fun: :public_key.pkix_verify_hostname_match_fun(:https)
-          ]
-        ]
-
-        [{:ssl, ssl} | base]
-
-      false ->
-        base
-    end
-  end
-
-  defp normalize(headers) do
-    Enum.map(headers, fn {key, value} ->
-      {key |> List.to_string() |> String.downcase(:ascii), List.to_string(value)}
-    end)
+    if tls?, do: [{:ssl, HTTPS.ssl_options()} | base], else: base
   end
 end

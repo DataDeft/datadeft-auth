@@ -55,16 +55,23 @@ defmodule AwsTransports.Stack do
 
     with {:ok, :allowed} <-
            DynamoDB.check_lifetime_limit(stack.store, key, 1, now + 300, now),
-         {:ok, item_key} <- Keys.lifetime_rate(key),
-         {:ok, %{"Item" => %{"count" => %{"N" => "1"}}}} <-
-           SignedClient.request(stack.client, "GetItem", %{
-             "TableName" => stack.table,
-             "Key" => item_key,
-             "ConsistentRead" => true
-           }) do
+         {:ok, "1"} <- stored_count(stack.client, stack.table, key) do
       :ok
     else
       _ -> {:error, :counter}
+    end
+  end
+
+  # Consistent read of a lifetime limiter row's stored count.
+  def stored_count(client, table, key) do
+    with {:ok, item_key} <- Keys.lifetime_rate(key),
+         {:ok, %{"Item" => %{"count" => %{"N" => count}}}} <-
+           SignedClient.request(client, "GetItem", %{
+             "TableName" => table,
+             "Key" => item_key,
+             "ConsistentRead" => true
+           }) do
+      {:ok, count}
     end
   end
 end

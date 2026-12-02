@@ -142,12 +142,15 @@ const version = await check();
 if (command === "publish" || command === "publish-hex") {
   const git = (...args: string[]) => Bun.spawnSync(["git", ...args]);
   requireCondition(git("status", "--porcelain").stdout.toString() === "", "Publish from a clean checkout");
-  // Hex packs every file its globs match, so ignored files there would ship too.
-  const hexFiles = [":(glob)hex/datadeft_auth/lib/**", ":(glob)hex/datadeft_auth/*.md"];
-  requireCondition(
-    command === "publish" || git("ls-files", "--others", "--", ...hexFiles).stdout.toString() === "",
-    "Remove untracked or ignored files from the Hex package paths",
-  );
+  if (command === "publish-hex") {
+    // Hex packs every file its globs match, so ignored files there would ship
+    // too. These are the globbed entries of `files` in hex/datadeft_auth/mix.exs.
+    const hexFiles = [":(glob)hex/datadeft_auth/lib/**", ":(glob)hex/datadeft_auth/*.md"];
+    requireCondition(
+      git("ls-files", "--others", "--", ...hexFiles).stdout.toString() === "",
+      "Remove untracked or ignored files from the Hex package paths",
+    );
+  }
   requireCondition(
     git("describe", "--tags", "--exact-match").stdout.toString().trim() === `v${version}`,
     "Release tag must match every package version",

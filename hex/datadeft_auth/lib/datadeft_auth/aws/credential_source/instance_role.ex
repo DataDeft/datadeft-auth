@@ -21,17 +21,11 @@ defmodule DatadeftAuth.AWS.CredentialSource.InstanceRole do
   @spec ecs_path(:environment | nil | binary()) ::
           {:ok, nil | binary()} | {:error, :invalid_config}
   def ecs_path(:environment) do
-    case System.get_env("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI") do
-      path when path in [nil, ""] ->
-        if eks_identity?(), do: {:error, :invalid_config}, else: {:ok, nil}
-
-      path ->
-        ecs_path(path)
-    end
+    path = System.get_env("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI")
+    if path in [nil, ""] and eks_identity?(), do: {:error, :invalid_config}, else: ecs_path(path)
   end
 
-  def ecs_path(nil), do: {:ok, nil}
-  def ecs_path(""), do: {:ok, nil}
+  def ecs_path(path) when path in [nil, ""], do: {:ok, nil}
 
   def ecs_path(path) when is_binary(path) do
     if Regex.match?(@path, path), do: {:ok, path}, else: {:error, :invalid_config}
@@ -94,7 +88,7 @@ defmodule DatadeftAuth.AWS.CredentialSource.InstanceRole do
          "Token" => token,
          "Expiration" => expiration
        })
-       when is_binary(token) and is_binary(expiration) do
+       when is_binary(expiration) do
     with {:ok, %Credentials{} = credentials} <- Credentials.new(access, secret, token),
          {:ok, expires_at, _} <- DateTime.from_iso8601(expiration) do
       {:ok, credentials, DateTime.to_unix(expires_at)}

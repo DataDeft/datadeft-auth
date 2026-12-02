@@ -6,9 +6,9 @@ defmodule DatadeftAuth.AWS.Client do
   (SSO profile or instance role). The client never follows redirects or
   rewrites ambiguous requests.
   """
-  alias DatadeftAuth.AWS.{CredentialSource, Credentials, HTTPS}
+  alias DatadeftAuth.AWS.{CredentialSource, Credentials, HTTPS, Region}
 
-  @enforce_keys [:region, :credentials, :transport, :clock]
+  @enforce_keys [:region, :source, :transport, :clock]
   defstruct @enforce_keys
   @opaque t :: %__MODULE__{}
   @type headers :: [{binary(), binary()}]
@@ -31,12 +31,13 @@ defmodule DatadeftAuth.AWS.Client do
   """
   @spec new(binary(), CredentialSource.name(), keyword()) :: {:ok, t()} | {:error, atom()}
   def new(region, source, opts \\ []) do
-    with true <- region?(region) and CredentialSource.name?(source) and Keyword.keyword?(opts),
+    with true <-
+           Region.valid?(region) and CredentialSource.name?(source) and Keyword.keyword?(opts),
          {:ok, opts} <- Keyword.validate(opts, transport: nil, clock: &DateTime.utc_now/0),
          {:ok, transport} <- transport(opts[:transport]),
          clock when is_function(clock, 0) <- opts[:clock],
          true <- @signing do
-      {:ok, %__MODULE__{region: region, credentials: source, transport: transport, clock: clock}}
+      {:ok, %__MODULE__{region: region, source: source, transport: transport, clock: clock}}
     else
       _ -> {:error, :invalid_config}
     end
@@ -57,13 +58,11 @@ defmodule DatadeftAuth.AWS.Client do
     headers = if is_binary(target), do: [{"x-amz-target", target} | headers], else: headers
 
     with {:ok, body} <- Jason.encode(input),
-         {:ok, credentials} <- CredentialSource.fetch(client.credentials),
-         {:ok, response} <- send_signed(client, scope, url, headers, body, credentials),
+         deliver = &send_signed(client, scope, url, headers, body, &1),
+         {:ok, credentials} <- CredentialSource.fetch(client.source),
+         {:ok, response} <- deliver.(credentials),
          {:ok, {status, response_headers, response}} <-
-           if(expired_token?(response),
-             do: retry_with_fresh(client, scope, url, headers, body, credentials),
-             else: {:ok, response}
-           ) do
+           retry_if_expired(response, client.source, credentials, deliver) do
       {:ok, status, response_headers, response}
     else
       _ -> {:error, :unavailable}
@@ -90,16 +89,20 @@ defmodule DatadeftAuth.AWS.Client do
   # AWS checks the security token before it runs the operation, so a request
   # rejected as expired did not execute. Refresh once and send it once more,
   # only if the source now has different credentials.
-  defp retry_with_fresh(client, scope, url, headers, body, credentials) do
-    :ok = CredentialSource.rejected(client.credentials, credentials)
+  defp retry_if_expired(response, source, credentials, deliver) do
+    if expired_token?(response) do
+      :ok = CredentialSource.rejected(source, credentials)
 
-    with {:ok, fresh} <- CredentialSource.fetch(client.credentials),
-         false <- fresh == credentials,
-         {:ok, response} <- send_signed(client, scope, url, headers, body, fresh),
-         false <- expired_token?(response) do
-      {:ok, response}
+      with {:ok, fresh} <- CredentialSource.fetch(source),
+           false <- fresh == credentials,
+           {:ok, response} <- deliver.(fresh),
+           false <- expired_token?(response) do
+        {:ok, response}
+      else
+        _ -> {:error, :unavailable}
+      end
     else
-      _ -> {:error, :unavailable}
+      {:ok, response}
     end
   end
 
@@ -161,21 +164,14 @@ defmodule DatadeftAuth.AWS.Client do
   end
 
   defp endpoint(:dynamodb, region),
-    do: {hostname("dynamodb", region), "/", "dynamodb", "application/x-amz-json-1.0"}
+    do: {Region.host("dynamodb", region), "/", "dynamodb", "application/x-amz-json-1.0"}
 
   defp endpoint(:secrets_manager, region),
-    do: {hostname("secretsmanager", region), "/", "secretsmanager", "application/x-amz-json-1.1"}
+    do:
+      {Region.host("secretsmanager", region), "/", "secretsmanager", "application/x-amz-json-1.1"}
 
   defp endpoint(:ses, region),
-    do: {hostname("email", region), "/v2/email/outbound-emails", "ses", "application/json"}
-
-  defp hostname(service, "cn-" <> _ = region), do: service <> "." <> region <> ".amazonaws.com.cn"
-  defp hostname(service, region), do: service <> "." <> region <> ".amazonaws.com"
-
-  defp region?(region) when is_binary(region) and byte_size(region) in 6..32,
-    do: Regex.match?(~r/\A[a-z]{2}(?:-[a-z0-9]+)+-[1-9][0-9]*\z/, region)
-
-  defp region?(_), do: false
+    do: {Region.host("email", region), "/v2/email/outbound-emails", "ses", "application/json"}
 end
 
 defimpl Inspect, for: DatadeftAuth.AWS.Client do

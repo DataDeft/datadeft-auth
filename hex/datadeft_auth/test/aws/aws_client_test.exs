@@ -1,7 +1,7 @@
 defmodule DatadeftAuth.AWS.ClientTest do
   use ExUnit.Case, async: true
 
-  alias DatadeftAuth.AWS.{Client, CredentialSource, Credentials, HTTPS}
+  alias DatadeftAuth.AWS.{Client, Credentials, HTTPS}
   alias DatadeftAuth.AWS.DynamoDB.SignedClient
   alias DatadeftAuth.Test.AwsCredentials
 
@@ -150,27 +150,15 @@ defmodule DatadeftAuth.AWS.ClientTest do
   # Each refresh answers with the next key: RotatingKey0, RotatingKey1, ...
   defp rotating_source do
     {:ok, counter} = Agent.start_link(fn -> 0 end)
-    name = :"rotating_#{System.unique_integer([:positive])}"
 
-    http = fn :get, "http://169.254.170.2/synthetic", [], "", _ ->
-      n = Agent.get_and_update(counter, &{&1, &1 + 1})
-      expiration = DateTime.utc_now() |> DateTime.add(3_600) |> DateTime.to_iso8601()
+    AwsCredentials.start(
+      http: fn :get, "http://169.254.170.2/synthetic", [], "", _ ->
+        n = Agent.get_and_update(counter, &{&1, &1 + 1})
 
-      {:ok, 200, [],
-       Jason.encode!(%{
-         "AccessKeyId" => "RotatingKey#{n}",
-         "SecretAccessKey" => "synthetic",
-         "Token" => "synthetic-token-#{n}",
-         "Expiration" => expiration
-       })}
-    end
-
-    start_supervised!(
-      {CredentialSource,
-       name: name, source: :instance_role, ecs_relative_uri: "/synthetic", http: http}
+        {:ok, 200, [],
+         AwsCredentials.document("RotatingKey#{n}", "synthetic", "synthetic-token-#{n}")}
+      end
     )
-
-    name
   end
 
   defp scripted(_url, headers, _body) do

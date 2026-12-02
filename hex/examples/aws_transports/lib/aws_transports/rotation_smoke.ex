@@ -5,9 +5,9 @@ defmodule AwsTransports.RotationSmoke do
   # package's built-in HTTPS client without a transport override. The `:client`
   # and `:credentials` seams are for tests only.
 
-  alias AwsTransports.Sandbox
+  alias AwsTransports.{Sandbox, Stack}
   alias DatadeftAuth.AWS.{AuthSecrets, Client, DynamoDB, SecretsManager, SES, StorageKey}
-  alias DatadeftAuth.AWS.DynamoDB.{Keys, SignedClient}
+  alias DatadeftAuth.AWS.DynamoDB.SignedClient
   alias DatadeftAuth.MagicLink.Service.{SessionCookie, SessionId}
 
   @session_ages {86_400, 2_592_000}
@@ -113,13 +113,7 @@ defmodule AwsTransports.RotationSmoke do
          {:ok, :allowed} <- DynamoDB.check_lifetime_limit(before, key, 2, expires, now),
          {:ok, :allowed} <- DynamoDB.check_lifetime_limit(after_rotation, key, 2, expires, now),
          {:ok, :denied} <- DynamoDB.check_lifetime_limit(after_rotation, key, 2, expires, now),
-         {:ok, item_key} <- Keys.lifetime_rate(key),
-         {:ok, %{"Item" => %{"count" => %{"N" => "2"}}}} <-
-           SignedClient.request(config.client, "GetItem", %{
-             "TableName" => config.table,
-             "Key" => item_key,
-             "ConsistentRead" => true
-           }) do
+         {:ok, "2"} <- Stack.stored_count(config.client, config.table, key) do
       :ok
     else
       _ -> {:error, :dynamodb}

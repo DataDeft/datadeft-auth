@@ -3,40 +3,43 @@ defmodule DatadeftAuth.Test.AwsCredentials do
 
   # Synthetic temporary credentials through a real CredentialSource whose ECS
   # endpoint is a test function. Tests never construct credentials directly.
+  # Options: :access, :secret and :token for the fixed answer, or :http to
+  # replace the ECS endpoint entirely.
 
   alias DatadeftAuth.AWS.CredentialSource
 
+  @path "/synthetic"
+
   def start(opts \\ []) do
     name = :"aws_credentials_#{System.unique_integer([:positive])}"
-    ExUnit.Callbacks.start_supervised!(child_spec([name: name] ++ opts))
+    http = Keyword.get_lazy(opts, :http, fn -> ecs(opts) end)
+    seams = [ecs_relative_uri: @path, http: http]
+
+    ExUnit.Callbacks.start_supervised!(%{
+      id: {CredentialSource, name},
+      start: {CredentialSource, :start_link, [[name: name, source: :instance_role], seams]}
+    })
+
     name
   end
 
-  def child_spec(opts) do
-    CredentialSource.child_spec(
-      name: Keyword.fetch!(opts, :name),
-      source: :instance_role,
-      ecs_relative_uri: "/synthetic",
-      http:
-        ecs(
-          Keyword.get(opts, :access, "SyntheticAccessKey"),
-          Keyword.get(opts, :secret, "synthetic secret"),
-          Keyword.get(opts, :token, "synthetic-session-token")
-        )
-    )
+  # The ECS credentials document with a one-hour expiry.
+  def document(access, secret, token) do
+    Jason.encode!(%{
+      "AccessKeyId" => access,
+      "SecretAccessKey" => secret,
+      "Token" => token,
+      "Expiration" => DateTime.utc_now() |> DateTime.add(3_600) |> DateTime.to_iso8601()
+    })
   end
 
-  def ecs(access, secret, token) do
-    fn :get, "http://169.254.170.2/synthetic", [], "", _timeout ->
-      expiration = DateTime.utc_now() |> DateTime.add(3_600) |> DateTime.to_iso8601()
+  defp ecs(opts) do
+    access = Keyword.get(opts, :access, "SyntheticAccessKey")
+    secret = Keyword.get(opts, :secret, "synthetic secret")
+    token = Keyword.get(opts, :token, "synthetic-session-token")
 
-      {:ok, 200, [],
-       Jason.encode!(%{
-         "AccessKeyId" => access,
-         "SecretAccessKey" => secret,
-         "Token" => token,
-         "Expiration" => expiration
-       })}
+    fn :get, "http://169.254.170.2" <> @path, [], "", _timeout ->
+      {:ok, 200, [], document(access, secret, token)}
     end
   end
 end

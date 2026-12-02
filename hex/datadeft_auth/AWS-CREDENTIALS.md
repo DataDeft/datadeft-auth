@@ -49,9 +49,12 @@ no external command. No new dependencies.
 
 ## Behavior
 
-- **Startup.** `start_link/1` fails for a bad name or source, an unreadable or
-  unsupported SSO profile. An unreachable endpoint does not fail startup; the
-  source keeps retrying with backoff (1 s doubling to 30 s).
+- **Startup.** `start_link/1` takes only `:name` and `:source`. It fails for a
+  bad name or source, an unreadable or unsupported SSO profile. An unreachable
+  endpoint does not fail startup; the source keeps retrying with backoff (1 s
+  doubling to 30 s). The SSO profile in `~/.aws/config` is read once at start;
+  the token cache is read at every refresh, so a new SSO login is picked up
+  without a restart.
 - **Requests.** `Client` reads cached credentials from ETS with no I/O. It
   never uses credentials expiring within 60 seconds. When none are usable, the
   caller waits for one refresh (up to 20 seconds); right after a failed refresh,

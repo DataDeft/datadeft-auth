@@ -136,20 +136,35 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
     test "bad configuration fails start_link" do
       http = fn _, _, _, _, _ -> flunk("must not request") end
 
-      for opts <- [
-            [source: :instance_role, ecs_relative_uri: "relative/path"],
-            [source: :instance_role, ecs_relative_uri: "/with space"],
-            [source: :static_keys],
-            [source: {:access_key, "AKIA", "secret"}],
-            [source: {:sso_profile, "../escape"}]
+      for {source, seams} <- [
+            {:instance_role, [ecs_relative_uri: "relative/path"]},
+            {:instance_role, [ecs_relative_uri: "/with space"]},
+            {:static_keys, []},
+            {{:access_key, "AKIA", "secret"}, []},
+            {{:sso_profile, "../escape"}, []}
           ] do
         assert {:error, :invalid_config} =
-                 CredentialSource.start_link([name: unique(), http: http] ++ opts)
+                 CredentialSource.start_link(
+                   [name: unique(), source: source],
+                   [http: http] ++ seams
+                 )
       end
 
       for name <- [nil, true, "string"] do
         assert {:error, :invalid_config} =
-                 CredentialSource.start_link(name: name, source: :instance_role, http: http)
+                 CredentialSource.start_link([name: name, source: :instance_role], http: http)
+      end
+    end
+
+    test "start_link/1 accepts only a name and a source, never a test seam" do
+      for seam <- [
+            http: fn _, _, _, _, _ -> flunk("must not request") end,
+            clock: fn -> @now end,
+            ecs_relative_uri: "/v2/credentials/abc",
+            aws_dir: "/nonexistent"
+          ] do
+        assert {:error, :invalid_config} =
+                 CredentialSource.start_link([seam, name: unique(), source: :instance_role])
       end
     end
   end
@@ -473,13 +488,7 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
           session_profile() |> String.replace("[profile dev]\n", "[profile dev]\n#{line}\n")
         )
 
-        assert {:error, :invalid_config} =
-                 CredentialSource.start_link(
-                   name: unique(),
-                   source: {:sso_profile, "dev"},
-                   aws_dir: dir,
-                   http: fn _, _, _, _, _ -> flunk("must not request") end
-                 ),
+        assert {:error, :invalid_config} = start_sso_link(dir),
                line
       end
     end
@@ -521,13 +530,7 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
           ] do
         config(dir, broken)
 
-        assert {:error, :invalid_config} =
-                 CredentialSource.start_link(
-                   name: unique(),
-                   source: {:sso_profile, "dev"},
-                   aws_dir: dir,
-                   http: fn _, _, _, _, _ -> flunk("must not request") end
-                 ),
+        assert {:error, :invalid_config} = start_sso_link(dir),
                broken
       end
     end
@@ -558,13 +561,27 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
 
   defp start_source(opts) do
     name = unique()
-    opts = Keyword.put_new(opts, :clock, fn -> @now end)
-    start_supervised!({CredentialSource, [name: name] ++ opts})
+    {source, seams} = Keyword.pop!(opts, :source)
+    seams = Keyword.put_new(seams, :clock, fn -> @now end)
+
+    start_supervised!(%{
+      id: {CredentialSource, name},
+      start: {CredentialSource, :start_link, [[name: name, source: source], seams]}
+    })
+
     name
   end
 
   defp start_sso(dir, http),
     do: start_source(source: {:sso_profile, "dev"}, aws_dir: dir, http: http)
+
+  # Starts outside the supervisor: these calls are expected to fail.
+  defp start_sso_link(dir) do
+    CredentialSource.start_link([name: unique(), source: {:sso_profile, "dev"}],
+      aws_dir: dir,
+      http: fn _, _, _, _, _ -> flunk("must not request") end
+    )
+  end
 
   defp session_profile do
     """

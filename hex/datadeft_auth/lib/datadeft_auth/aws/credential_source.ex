@@ -60,41 +60,42 @@ defmodule DatadeftAuth.AWS.CredentialSource do
   or source, an unreadable SSO profile, or an unsupported profile type.
   """
   @spec start_link(keyword()) :: GenServer.on_start() | {:error, :invalid_config}
-  def start_link(opts) do
-    # :http, :clock, :ecs_relative_uri and :aws_dir are test seams only.
-    with true <- Keyword.keyword?(opts),
-         {:ok, opts} <-
-           Keyword.validate(opts, [
-             :name,
-             :source,
+  def start_link(opts), do: start_link(opts, [])
+
+  # Tests replace the HTTP client, the clock, the ECS credentials path and the
+  # AWS directory here; applications get start_link/1 only.
+  @doc false
+  def start_link(opts, seams) do
+    with true <- Keyword.keyword?(opts) and Keyword.keyword?(seams),
+         {:ok, opts} <- Keyword.validate(opts, [:name, :source]),
+         {:ok, seams} <-
+           Keyword.validate(seams,
              http: &HTTP.request/5,
-             clock: &now/0,
+             clock: &__MODULE__.now/0,
              ecs_relative_uri: :environment,
              aws_dir: :home
-           ]),
+           ),
          true <-
-           name?(opts[:name]) and is_function(opts[:http], 5) and is_function(opts[:clock], 0),
-         {:ok, fetch} <- fetcher(opts[:source], opts) do
-      GenServer.start_link(__MODULE__, {opts[:name], fetch, opts[:clock]}, name: opts[:name])
+           name?(opts[:name]) and is_function(seams[:http], 5) and
+             is_function(seams[:clock], 0),
+         {:ok, fetch} <- fetcher(opts[:source], seams) do
+      GenServer.start_link(__MODULE__, {opts[:name], fetch, seams[:clock]}, name: opts[:name])
     else
       _ -> {:error, :invalid_config}
     end
   end
 
-  defp fetcher(:instance_role, opts) do
-    with {:ok, path} <- InstanceRole.ecs_path(opts[:ecs_relative_uri]) do
-      http = opts[:http]
-      {:ok, fn -> InstanceRole.fetch(path, http) end}
-    end
+  # {module, function, args} rather than a closure, so a code reload never
+  # leaves the process holding a fun from a purged module.
+  defp fetcher(:instance_role, seams) do
+    with {:ok, path} <- InstanceRole.ecs_path(seams[:ecs_relative_uri]),
+         do: {:ok, {InstanceRole, :fetch, [path, seams[:http]]}}
   end
 
-  defp fetcher({:sso_profile, profile}, opts) do
-    with {:ok, dir} <- aws_dir(opts[:aws_dir]),
-         {:ok, _} <- SSOProfile.resolve(dir, profile) do
-      http = opts[:http]
-      clock = opts[:clock]
-      {:ok, fn -> SSOProfile.fetch(dir, profile, http, clock) end}
-    end
+  defp fetcher({:sso_profile, name}, seams) do
+    with {:ok, dir} <- aws_dir(seams[:aws_dir]),
+         {:ok, profile} <- SSOProfile.resolve(dir, name),
+         do: {:ok, {SSOProfile, :fetch, [profile, seams[:http], seams[:clock]]}}
   end
 
   defp fetcher(_, _), do: {:error, :invalid_config}
@@ -118,17 +119,9 @@ defmodule DatadeftAuth.AWS.CredentialSource do
   """
   @spec fetch(name()) :: {:ok, Credentials.t()} | {:error, :unavailable}
   def fetch(name) do
-    case cached(name) do
-      {:ok, credentials} ->
-        {:ok, credentials}
-
-      :miss ->
-        :ok = GenServer.call(name, :refresh_if_needed, @call_timeout)
-
-        case cached(name) do
-          {:ok, credentials} -> {:ok, credentials}
-          :miss -> {:error, :unavailable}
-        end
+    with :miss <- cached(name) do
+      :ok = GenServer.call(name, :refresh_if_needed, @call_timeout)
+      with :miss <- cached(name), do: {:error, :unavailable}
     end
   catch
     _, _ -> {:error, :unavailable}
@@ -257,8 +250,8 @@ defmodule DatadeftAuth.AWS.CredentialSource do
     end
   end
 
-  defp attempt(fetch) do
-    fetch.()
+  defp attempt({module, function, args}) do
+    apply(module, function, args)
   catch
     _, _ -> {:error, :unavailable}
   end
@@ -277,5 +270,6 @@ defmodule DatadeftAuth.AWS.CredentialSource do
   defp cancel(nil), do: :ok
   defp cancel(timer), do: Process.cancel_timer(timer)
 
-  defp now, do: System.os_time(:second)
+  @doc false
+  def now, do: System.os_time(:second)
 end

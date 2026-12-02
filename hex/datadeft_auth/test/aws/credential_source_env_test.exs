@@ -27,7 +27,12 @@ defmodule DatadeftAuth.AWS.CredentialSourceEnvTest do
       {:ok, 500, [], ""}
     end
 
-    start_supervised!({CredentialSource, name: :env_ecs, source: :instance_role, http: http})
+    start_supervised!(%{
+      id: {CredentialSource, :env_ecs},
+      start:
+        {CredentialSource, :start_link, [[name: :env_ecs, source: :instance_role], [http: http]]}
+    })
+
     assert {:error, :unavailable} = CredentialSource.fetch(:env_ecs)
     assert_received {:http, :get, "http://169.254.170.2/v2/credentials/task"}
     refute_received {:http, _, "http://169.254.169.254" <> _}
@@ -43,7 +48,7 @@ defmodule DatadeftAuth.AWS.CredentialSourceEnvTest do
       System.put_env(var, value)
 
       assert {:error, :invalid_config} =
-               CredentialSource.start_link(name: :env_eks, source: :instance_role, http: http)
+               CredentialSource.start_link([name: :env_eks, source: :instance_role], http: http)
 
       System.delete_env(var)
     end

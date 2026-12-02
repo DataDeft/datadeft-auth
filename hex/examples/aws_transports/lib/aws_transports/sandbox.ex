@@ -52,13 +52,14 @@ defmodule AwsTransports.Sandbox do
   def start_credentials(config, seams) do
     start = Keyword.get(seams, :credentials, &start_source/1)
 
-    with {:ok, _} <- start.(config.source),
+    with {:ok, _} <- start.(config),
          {:ok, _} <- CredentialSource.fetch(config.credentials) do
       :ok
     end
   end
 
-  defp start_source(source), do: CredentialSource.start_link(name: @credentials, source: source)
+  defp start_source(config),
+    do: CredentialSource.start_link(name: config.credentials, source: config.source)
 
   def run_id, do: Base.encode16(:crypto.strong_rand_bytes(8), case: :lower)
 
@@ -109,8 +110,6 @@ defmodule AwsTransports.Sandbox do
 
   defp attempt(fun) do
     fun.()
-  rescue
-    _ -> :error
   catch
     _, _ -> :error
   end

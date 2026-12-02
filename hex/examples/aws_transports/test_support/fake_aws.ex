@@ -26,18 +26,21 @@ defmodule AwsTransports.FakeAws do
   # A real CredentialSource whose ECS endpoint answers with synthetic
   # temporary credentials (session token "synthetic"), or fails.
   def credential_source(name, result \\ :ok) do
-    {DatadeftAuth.AWS.CredentialSource,
-     name: name, source: :instance_role, ecs_relative_uri: "/synthetic", http: ecs(result)}
+    seams = [ecs_relative_uri: "/synthetic", http: ecs(result)]
+
+    %{
+      id: {DatadeftAuth.AWS.CredentialSource, name},
+      start:
+        {DatadeftAuth.AWS.CredentialSource, :start_link,
+         [[name: name, source: :instance_role], seams]}
+    }
   end
 
-  # Smoke seam: start the synthetic source under the smokes' fixed name.
+  # Smoke seam: start the synthetic source under the configured name.
   def start_credentials(result \\ :ok) do
-    fn _configured_source ->
-      ExUnit.Callbacks.stop_supervised(
-        {DatadeftAuth.AWS.CredentialSource, AwsTransports.Credentials}
-      )
-
-      ExUnit.Callbacks.start_supervised(credential_source(AwsTransports.Credentials, result))
+    fn config ->
+      ExUnit.Callbacks.stop_supervised({DatadeftAuth.AWS.CredentialSource, config.credentials})
+      ExUnit.Callbacks.start_supervised(credential_source(config.credentials, result))
     end
   end
 
