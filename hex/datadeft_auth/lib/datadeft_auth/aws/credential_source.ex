@@ -11,8 +11,9 @@ defmodule DatadeftAuth.AWS.CredentialSource do
     * `{:sso_profile, name}`: an IAM Identity Center profile in
       `~/.aws/config`, using the token cache an SSO login writes to
       `~/.aws/sso/cache`. Expiring `sso_session` tokens are refreshed and
-      written back. Profiles with static keys, `credential_process`,
-      assume-role or web identity settings are refused.
+      written back on inets 9.6.1 or later. On older inets, sign in again when
+      the cached token is no longer usable. Profiles with static keys,
+      `credential_process`, assume-role or web identity settings are refused.
 
   There is no way to pass keys directly, and nothing is executed. Add the
   source before anything that uses the client:
