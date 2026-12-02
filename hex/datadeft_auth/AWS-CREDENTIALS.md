@@ -44,8 +44,9 @@ no external command. No new dependencies.
    documentation, and 580 lines of tests.
 6. **Proof.** Tests against fake metadata, portal and OIDC endpoints: IMDSv2
    order and headers, no IMDSv1 request after a failed token, no network request
-   for missing or invalid ECS configuration, no EC2 request after an ECS
-   failure, malformed responses, cache without I/O, refresh inside
+   for missing or invalid ECS configuration or when a container marker
+   conflicts with the direct-EC2 source, no EC2 request after an ECS failure,
+   malformed responses, cache without I/O, refresh inside
    the 60-second margin, failing closed after expiry, one refresh for many
    callers, an expired-token rejection resent once with new credentials, SSO
    cache file names (SHA-1 vectors), legacy and `sso_session` profiles, token
@@ -56,8 +57,9 @@ no external command. No new dependencies.
 ## Behavior
 
 - **Startup.** `start_link/1` takes only `:name` and `:source`. It fails for a
-  bad name or source, a missing or invalid ECS URI, or an unreadable or
-  unsupported SSO profile. An unreachable endpoint does not fail startup;
+  bad name or source, a missing or invalid ECS URI, a direct-EC2 source with
+  a container marker present, or an unreadable or unsupported SSO profile.
+  An unreachable endpoint does not fail startup;
   the source keeps retrying that endpoint with backoff (1 s doubling to 30 s).
   The SSO profile in `~/.aws/config` is read once at start;
   the token cache is read at every refresh, so a new SSO login is picked up
@@ -81,5 +83,11 @@ no external command. No new dependencies.
   `:ecs_task_role` and block task access to EC2 IMDS as a second layer
   (on ECS-on-EC2 with `awsvpc`, set `ECS_AWSVPC_BLOCK_IMDS=true` on the agent).
   Use `:ec2_instance_profile` only for workloads running directly on EC2, not
-  on ECS or EKS: it requests the instance's role. No credential values are read
-  from the environment. The SSO source uses `~/.aws` under the user's home directory.
+  on ECS or EKS: it requests the instance's role. To catch misconfiguration,
+  it rejects startup before contacting IMDS if any of
+  `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`, `ECS_CONTAINER_METADATA_URI_V4`,
+  `AWS_CONTAINER_CREDENTIALS_FULL_URI`, or `AWS_WEB_IDENTITY_TOKEN_FILE` is set,
+  even to an empty value. It does not switch sources. Not all containers
+  have these markers, so block their access to host IMDS independently.
+  No credential values are read from the environment. The SSO source uses
+  `~/.aws` under the user's home directory.

@@ -6,18 +6,29 @@ defmodule DatadeftAuth.AWS.CredentialSourceEnvTest do
   alias DatadeftAuth.Test.AwsCredentials
 
   @ecs_uri "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI"
+  @ecs_metadata "ECS_CONTAINER_METADATA_URI_V4"
+  @container_markers [
+    {@ecs_uri, "/v2/credentials/task"},
+    {@ecs_metadata, "http://169.254.170.2/v4/task-fixture"},
+    {"AWS_CONTAINER_CREDENTIALS_FULL_URI", "http://169.254.170.23/v1/credentials"},
+    {"AWS_WEB_IDENTITY_TOKEN_FILE", "/var/run/secrets/token"}
+  ]
 
   setup do
-    saved = System.get_env(@ecs_uri)
-    System.delete_env(@ecs_uri)
+    saved = for {var, _} <- @container_markers, do: {var, System.get_env(var)}
+    Enum.each(saved, fn {var, _} -> System.delete_env(var) end)
 
     on_exit(fn ->
-      if is_nil(saved), do: System.delete_env(@ecs_uri), else: System.put_env(@ecs_uri, saved)
+      Enum.each(saved, fn
+        {var, nil} -> System.delete_env(var)
+        {var, value} -> System.put_env(var, value)
+      end)
     end)
   end
 
   test "explicit ECS uses the agent path and never tries EC2 after an outage" do
     System.put_env(@ecs_uri, "/v2/credentials/task")
+    System.put_env(@ecs_metadata, "http://169.254.170.2/v4/task-fixture")
     test = self()
 
     http = fn method, url, _, _, _ ->
@@ -51,8 +62,7 @@ defmodule DatadeftAuth.AWS.CredentialSourceEnvTest do
     refute_received {:http, _, _}
   end
 
-  test "explicit EC2 uses IMDSv2 even when an ECS agent path is present" do
-    System.put_env(@ecs_uri, "/v2/credentials/task")
+  test "explicit EC2 refuses each container marker before any request" do
     test = self()
 
     http = fn method, url, _, _, _ ->
@@ -60,10 +70,20 @@ defmodule DatadeftAuth.AWS.CredentialSourceEnvTest do
       {:error, :timeout}
     end
 
-    start_supervised!(AwsCredentials.spec(:env_ec2, :ec2_instance_profile, http: http))
+    for {var, value} <- @container_markers ++ [{@ecs_metadata, ""}] do
+      System.put_env(var, value)
 
-    assert {:error, :unavailable} = CredentialSource.fetch(:env_ec2)
-    assert_received {:http, :put, "http://169.254.169.254/latest/api/token"}
+      result =
+        CredentialSource.start_link(
+          [name: :env_ec2, source: :ec2_instance_profile],
+          http: http
+        )
+
+      assert result == {:error, :invalid_config}, "expected EC2 startup to refuse #{var}"
+
+      System.delete_env(var)
+    end
+
     refute_received {:http, _, _}
   end
 end

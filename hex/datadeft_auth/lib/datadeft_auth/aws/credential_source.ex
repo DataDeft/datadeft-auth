@@ -7,7 +7,8 @@ defmodule DatadeftAuth.AWS.CredentialSource do
       `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI` or startup fails. Never uses
       EC2 instance metadata.
     * `:ec2_instance_profile`: the EC2 instance profile through IMDSv2 only.
-      Use this for services running directly on EC2, not ECS or EKS.
+      Use this for services running directly on EC2. Startup refuses known
+      ECS and container identity markers instead of using a host or node role.
     * `{:sso_profile, name}`: an IAM Identity Center profile in
       `~/.aws/config`, using the token cache an SSO login writes to
       `~/.aws/sso/cache`. Expiring `sso_session` tokens are refreshed and
@@ -59,8 +60,8 @@ defmodule DatadeftAuth.AWS.CredentialSource do
   @doc """
   Start a source registered under `:name` (an atom, also the `Client.new/3`
   argument) for `:source`. Returns `{:error, :invalid_config}` for a bad name
-  or source, a missing or invalid ECS path, or an unreadable or unsupported
-  SSO profile.
+  or source, a missing or invalid ECS path, an EC2 source in a detected
+  container environment, or an unreadable or unsupported SSO profile.
   """
   @spec start_link(keyword()) :: GenServer.on_start() | {:error, :invalid_config}
   def start_link(opts), do: start_link(opts, [])
@@ -95,8 +96,11 @@ defmodule DatadeftAuth.AWS.CredentialSource do
          do: {:ok, {InstanceRole, :fetch_ecs, [path, seams[:http]]}}
   end
 
-  defp fetcher(:ec2_instance_profile, seams),
-    do: {:ok, {InstanceRole, :fetch_ec2, [seams[:http]]}}
+  defp fetcher(:ec2_instance_profile, seams) do
+    if InstanceRole.ec2_allowed?(),
+      do: {:ok, {InstanceRole, :fetch_ec2, [seams[:http]]}},
+      else: {:error, :invalid_config}
+  end
 
   defp fetcher({:sso_profile, name}, seams) do
     with {:ok, dir} <- aws_dir(seams[:aws_dir]),

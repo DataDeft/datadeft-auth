@@ -12,11 +12,22 @@ defmodule DatadeftAuth.AWS.CredentialSource.InstanceRole do
   @path ~r/\A\/[\x21-\x7e]{0,1023}\z/
   @role ~r/\A[\w+=,.@-]{1,128}\z/
   @imds_token ~r/\A[\x21-\x7e]{1,1024}\z/
+  @ecs_path_var "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI"
+  @container_markers [
+    @ecs_path_var,
+    "ECS_CONTAINER_METADATA_URI_V4",
+    "AWS_CONTAINER_CREDENTIALS_FULL_URI",
+    "AWS_WEB_IDENTITY_TOKEN_FILE"
+  ]
+
+  # Reject known container environments, even if a marker is empty.
+  # These markers never select a different provider.
+  @spec ec2_allowed?() :: boolean()
+  def ec2_allowed?, do: Enum.all?(@container_markers, &is_nil(System.get_env(&1)))
 
   # The ECS agent sets the relative URI in every container with a task role.
   @spec ecs_path(:environment | nil | binary()) :: {:ok, binary()} | {:error, :invalid_config}
-  def ecs_path(:environment),
-    do: ecs_path(System.get_env("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI"))
+  def ecs_path(:environment), do: ecs_path(System.get_env(@ecs_path_var))
 
   def ecs_path(path) when is_binary(path) do
     if Regex.match?(@path, path), do: {:ok, path}, else: {:error, :invalid_config}
