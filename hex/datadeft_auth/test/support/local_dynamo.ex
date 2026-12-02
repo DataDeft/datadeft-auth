@@ -4,12 +4,11 @@ defmodule DatadeftAuth.Test.LocalDynamo do
 
   alias DatadeftAuth.AWS.Client
   alias DatadeftAuth.AWS.DynamoDB.SignedClient
-  alias DatadeftAuth.Test.AwsCredentials
 
   # The real signed operation and response decoder, with test-only transport
   # to the loopback DynamoDB server. The AWS client never has a local endpoint
   # or an unsigned production mode.
-  def signed(endpoint) do
+  def signed(endpoint, credential_source) do
     case URI.parse(endpoint) do
       %URI{scheme: "http", host: "127.0.0.1", port: port, path: path}
       when is_integer(port) and path in [nil, "", "/"] ->
@@ -31,7 +30,7 @@ defmodule DatadeftAuth.Test.LocalDynamo do
         end
 
         with {:ok, client} <-
-               Client.new("eu-central-1", AwsCredentials.start(), transport: transport) do
+               Client.new("eu-central-1", credential_source, transport: transport) do
           {:ok, {SignedClient, client}}
         end
 

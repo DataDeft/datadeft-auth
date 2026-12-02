@@ -5,7 +5,7 @@ defmodule DatadeftAuth.Compatibility.DynamoDBTest do
   alias DatadeftAuth.AWS.DynamoDB.Keys
   alias DatadeftAuth.AWS.StorageKey
   alias DatadeftAuth.PoW
-  alias DatadeftAuth.Test.LocalDynamo
+  alias DatadeftAuth.Test.{AwsCredentials, LocalDynamo}
   alias DatadeftAuth.Token.Keyring
   alias DatadeftAuth.MagicLink.Core.{ConfirmCookie, Email, Lookup, LookupKey, Token}
 
@@ -56,7 +56,7 @@ defmodule DatadeftAuth.Compatibility.DynamoDBTest do
     on_exit(fn -> LocalDynamo.request(endpoint, "DeleteTable", %{"TableName" => table}) end)
 
     assert {:ok, key} = StorageKey.new(:binary.copy(<<0x11>>, 32))
-    assert {:ok, client} = LocalDynamo.signed(endpoint)
+    assert {:ok, client} = LocalDynamo.signed(endpoint, AwsCredentials.start())
     assert {:ok, store} = DynamoDB.new(table, key, client)
 
     assert DynamoDB.check_lifetime_limit(store, "pow:compatibility:sequential", 3, 200, 100) ==

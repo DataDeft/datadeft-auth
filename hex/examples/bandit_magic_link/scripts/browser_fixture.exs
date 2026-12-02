@@ -1,4 +1,5 @@
 # Test-only setup. The standalone application is deliberately not started.
+Code.require_file("../../../datadeft_auth/test/support/aws_credentials.ex", __DIR__)
 Code.require_file("../../../datadeft_auth/test/support/local_dynamo.ex", __DIR__)
 
 defmodule BrowserFixture do
@@ -7,13 +8,17 @@ defmodule BrowserFixture do
   alias DatadeftAuth.MagicLink.Plug, as: Web
   alias DatadeftAuth.MagicLink.Service.{Flow, Request, Session}
   alias DatadeftAuth.PoW
-  alias DatadeftAuth.Test.LocalDynamo
+  alias DatadeftAuth.Test.{AwsCredentials, LocalDynamo}
 
   def run do
     origin = System.fetch_env!("DD_BROWSER_ORIGIN")
     %URI{scheme: "http", host: "127.0.0.1", port: port, path: nil} = URI.parse(origin)
     Enum.each([:inets, :ssl, :aws_signature, :bandit], &Application.ensure_all_started/1)
-    {:ok, client} = LocalDynamo.signed(System.fetch_env!("DYNAMODB_LOCAL_ENDPOINT"))
+
+    {:ok, _} =
+      Supervisor.start_link([AwsCredentials.child_spec(__MODULE__)], strategy: :one_for_one)
+
+    {:ok, client} = LocalDynamo.signed(System.fetch_env!("DYNAMODB_LOCAL_ENDPOINT"), __MODULE__)
     active = File.read!(System.fetch_env!("DD_BROWSER_ACTIVE"))
     previous = if path = System.get_env("DD_BROWSER_PREVIOUS"), do: File.read!(path)
     {:ok, keys} = AuthSecrets.from_json(active, previous)

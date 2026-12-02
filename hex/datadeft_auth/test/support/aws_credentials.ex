@@ -12,15 +12,18 @@ defmodule DatadeftAuth.Test.AwsCredentials do
 
   def start(opts \\ []) do
     name = :"aws_credentials_#{System.unique_integer([:positive])}"
+    ExUnit.Callbacks.start_supervised!(child_spec(name, opts))
+    name
+  end
+
+  def child_spec(name, opts \\ []) do
     http = Keyword.get_lazy(opts, :http, fn -> ecs(opts) end)
     seams = [ecs_relative_uri: @path, http: http]
 
-    ExUnit.Callbacks.start_supervised!(%{
+    %{
       id: {CredentialSource, name},
       start: {CredentialSource, :start_link, [[name: name, source: :instance_role], seams]}
-    })
-
-    name
+    }
   end
 
   # The ECS credentials document with a one-hour expiry.

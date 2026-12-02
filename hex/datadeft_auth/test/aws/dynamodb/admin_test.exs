@@ -4,7 +4,7 @@ defmodule DatadeftAuth.AWS.DynamoDB.AdminTest do
   alias DatadeftAuth.AWS.{DynamoDB, StorageKey}
   alias DatadeftAuth.MagicLink.Service.{Admin, UserId}
   alias DatadeftAuth.MagicLink.Service.Admin.Actor
-  alias DatadeftAuth.Test.LocalDynamo
+  alias DatadeftAuth.Test.{AwsCredentials, LocalDynamo}
 
   @user "usr-0123456789abcdef0123456789abcdef"
   @handle "sih_" <> String.duplicate("ac", 32)
@@ -47,7 +47,7 @@ defmodule DatadeftAuth.AWS.DynamoDB.AdminTest do
     on_exit(fn -> LocalDynamo.request(endpoint, "DeleteTable", %{"TableName" => table}) end)
 
     {:ok, key} = StorageKey.new(<<1::256>>)
-    {:ok, {client, state} = signed} = LocalDynamo.signed(endpoint)
+    {:ok, {client, state} = signed} = LocalDynamo.signed(endpoint, AwsCredentials.start())
     {:ok, store} = DynamoDB.new(table, key, signed)
     {:ok, id} = UserId.parse(@user)
     {:ok, actor} = Actor.new("synthetic-admin", "synthetic reason")
