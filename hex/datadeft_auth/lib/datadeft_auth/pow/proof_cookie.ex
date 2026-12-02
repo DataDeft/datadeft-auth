@@ -44,7 +44,7 @@ defmodule DatadeftAuth.PoW.ProofCookie do
 
   @doc "Open a proof with the same inclusive idle and absolute lifetime."
   @spec verify(Keyring.t(), binary(), non_neg_integer(), pos_integer(), non_neg_integer()) ::
-          {:ok, t()} | {:error, :invalid_timestamp | :invalid_token}
+          {:ok, t()} | {:error, :invalid_timestamp | :invalid_token | :unavailable}
   def verify(ring, value, now, max_age, skew \\ @default_skew)
 
   def verify(%Keyring{purpose: :pow_proof} = ring, value, now, max_age, skew)

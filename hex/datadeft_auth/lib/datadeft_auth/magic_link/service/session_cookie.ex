@@ -35,9 +35,12 @@ defmodule DatadeftAuth.MagicLink.Service.SessionCookie do
 
   def mint(_, _, _, _, _), do: {:error, :invalid_input}
 
-  @doc "Authenticate framing and both age bounds (idle, absolute), not live session state."
+  @doc """
+  Authenticate framing and both age bounds (idle, absolute), not live session
+  state. A crypto provider failure is `{:error, :unavailable}`, not a rejection.
+  """
   @spec open(Keyring.t(), binary(), non_neg_integer(), {non_neg_integer(), non_neg_integer()}) ::
-          {:ok, t()} | {:error, :invalid_token}
+          {:ok, t()} | {:error, :invalid_token | :unavailable}
   def open(%Keyring{purpose: :session} = ring, cookie, now, ages) do
     with {:ok, frame} <- BoundCookie.open(cookie, ring, now, ages),
          <<1, 68, id::binary-size(68), size, country::binary-size(size)>> <- frame.body,
@@ -51,6 +54,7 @@ defmodule DatadeftAuth.MagicLink.Service.SessionCookie do
          last_activity_unix: frame.timestamp
        }}
     else
+      {:error, :unavailable} = error -> error
       _ -> {:error, :invalid_token}
     end
   end

@@ -44,6 +44,7 @@ defmodule DatadeftAuth.Token.BoundCookie do
            true <- iat <= timestamp and fresh?(iat, now, absolute, skew) do
         {:ok, %__MODULE__{kid: kid, timestamp: timestamp, iat: iat, nonce: nonce, body: body}}
       else
+        {:error, :unavailable} = error -> error
         _ -> {:error, :invalid_token}
       end
     else

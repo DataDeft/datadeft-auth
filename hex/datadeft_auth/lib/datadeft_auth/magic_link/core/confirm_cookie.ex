@@ -75,7 +75,7 @@ defmodule DatadeftAuth.MagicLink.Core.ConfirmCookie do
 
   @doc "Open fresh flow state for rendering without consuming the challenge."
   @spec read(Keyring.t(), binary(), non_neg_integer(), pos_integer()) ::
-          {:ok, t()} | {:error, :invalid_token}
+          {:ok, t()} | {:error, :invalid_token | :unavailable}
   def read(%Keyring{purpose: :confirm} = ring, cookie, now, max_age)
       when is_integer(max_age) and max_age in 1..@max_age do
     with {:ok, frame} <- BoundCookie.open(cookie, ring, now, {max_age, max_age}),
@@ -91,6 +91,7 @@ defmodule DatadeftAuth.MagicLink.Core.ConfirmCookie do
          nonce: nonce
        }}
     else
+      {:error, :unavailable} = error -> error
       _ -> {:error, :invalid_token}
     end
   end
@@ -99,7 +100,7 @@ defmodule DatadeftAuth.MagicLink.Core.ConfirmCookie do
 
   @doc "Open fresh flow state and check the exact, separately submitted nonce."
   @spec verify(Keyring.t(), binary(), binary(), non_neg_integer(), pos_integer()) ::
-          {:ok, t()} | {:error, :invalid_token}
+          {:ok, t()} | {:error, :invalid_token | :unavailable}
   def verify(ring, cookie, confirmation, now, max_age)
       when is_binary(confirmation) and byte_size(confirmation) == 64 do
     with {:ok, submitted} <- Base.decode16(confirmation, case: :lower),
@@ -107,6 +108,7 @@ defmodule DatadeftAuth.MagicLink.Core.ConfirmCookie do
          true <- :crypto.hash_equals(submitted, state.nonce) do
       {:ok, state}
     else
+      {:error, :unavailable} = error -> error
       _ -> {:error, :invalid_token}
     end
   end

@@ -72,12 +72,14 @@ defmodule DatadeftAuth.PoW.Flow do
 
   @doc "Verify a cookie and atomically spend one admission. Store failure always refuses."
   @spec admit(Policy.t(), Keyring.t(), binary(), {module(), term()}, non_neg_integer()) ::
-          {:ok, ProofCookie.t()} | {:error, :proof_required | :budget_exhausted | :unavailable}
+          {:ok, ProofCookie.t()}
+          | {:error, :proof_required | :budget_exhausted | :unavailable | :internal}
   def admit(%Policy{} = policy, ring, cookie, store, now) do
     case ProofCookie.verify(ring, cookie, now, policy.proof_ttl_secs, policy.clock_skew_secs) do
       {:ok, proof} -> spend(store, proof, policy, now)
       {:error, :invalid_token} -> {:error, :proof_required}
       {:error, :invalid_timestamp} -> {:error, :unavailable}
+      {:error, :unavailable} -> {:error, :internal}
     end
   end
 
