@@ -5,7 +5,9 @@ defmodule DatadeftAuth.Compatibility.PoWTest do
   alias DatadeftAuth.Token.Keyring
 
   @moduletag :repository
-  @moduletag timeout: 120_000
+  # cargo builds the Rust side first, and may wait on the shared build lock
+  # while `mise run verify` compiles other targets in parallel.
+  @moduletag timeout: 600_000
 
   @now 1_783_598_400_010
   @seconds div(@now, 1_000)

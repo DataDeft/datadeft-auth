@@ -5,7 +5,9 @@ defmodule DatadeftAuth.Compatibility.CookieTest do
   alias DatadeftAuth.Token.Keyring
 
   @moduletag :repository
-  @moduletag timeout: 120_000
+  # cargo builds the Rust side first, and may wait on the shared build lock
+  # while `mise run verify` compiles other targets in parallel.
+  @moduletag timeout: 600_000
   @now 1_700_000_000
   @expiry @now + 100
   @sid "sid-000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
