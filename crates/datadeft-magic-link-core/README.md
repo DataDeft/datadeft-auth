@@ -4,7 +4,7 @@ IO-free magic-link primitives for the [datadeft-auth](https://github.com/DataDef
 
 ```toml
 [dependencies]
-datadeft-magic-link-core = "0.7"
+datadeft-magic-link-core = "0.8.0"
 ```
 
 - Token grammar: independent CSPRNG selector and verifier, parsing,

@@ -1,9 +1,7 @@
-# Using the Elixir 0.8 work in progress
+# Using the native Elixir 0.8 package
 
-**Development preview, not a production login library yet.** This native
-Elixir 0.8 implementation is not a published Hex release. Its preview package
-version tracks the repository's 0.7.x release metadata. Do not add an assumed
-`~> 0.8` Hex dependency yet.
+For the published 0.8.0 package, use `{:datadeft_auth, "~> 0.8.0"}`.
+To try an unpublished checkout, use the local path setup below.
 
 The crypto, storage and framework-neutral request, confirmation and session
 services described below run with injected IO. Optional Plug helpers handle the
@@ -11,7 +9,7 @@ magic-link/session HTTP flow. See [AWS-INTEGRATION.md](AWS-INTEGRATION.md) for
 signed AWS HTTPS, [ADMIN-PARITY.md](ADMIN-PARITY.md) for audited admin operations,
 and [IMPLEMENTATION.md](IMPLEMENTATION.md) for the acceptance checklist.
 
-## 1. Install the preview from a local path
+## 1. Install an unpublished checkout from a local path
 
 Requirements: Elixir >= 1.16, OTP >= 26, and OTP `:crypto` with ChaCha20 and
 ChaCha20-Poly1305. Building or running the Hex package does not require a Rust

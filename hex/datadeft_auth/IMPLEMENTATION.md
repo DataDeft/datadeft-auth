@@ -1,12 +1,11 @@
 # Elixir 0.8 implementation checklist
 
 Owner-approved scope: [the plan](../../docs/elixir-0.8-plan.md).
-All 0.8 work: [draft PR #45](https://github.com/DataDeft/datadeft-auth/pull/45)
+All 0.8 work: [PR #45](https://github.com/DataDeft/datadeft-auth/pull/45)
 from `feat/elixir-0.8`; no publication. Includes the foundation commits through
 `211b3e3`, moved off `main` with owner approval. See
 [release readiness](RELEASE-READINESS.md) for current evidence and blockers.
-The preview package tracks the repository's 0.7.x version until the 0.8
-release is prepared.
+The package uses the workspace's 0.8.0 version. Publication is separate.
 
 Work one observable feature at a time: failing test, minimal implementation,
 green focused suite, then compatibility/regression checks. A green slice is

@@ -1,9 +1,8 @@
-# datadeft_auth — Elixir 0.8 implementation in progress
+# datadeft_auth — native Elixir 0.8
 
 Elixir server implementation of datadeft-auth, compatible with Rust 0.7. It
 builds and runs without a Rust toolchain or a project-owned native extension.
-This is a preview, not a production release. The package version stays aligned
-with the 0.7.x maintenance line until the 0.8 release is prepared.
+A checkout of version 0.8.0 can be tested before registry publication.
 
 ## Usage
 

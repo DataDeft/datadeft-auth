@@ -1,9 +1,9 @@
 # Elixir 0.8.0 release readiness
 
 **Not release-ready.** [PR #45](https://github.com/DataDeft/datadeft-auth/pull/45)
-is the implementation PR, not a release PR. Preview package metadata is
-0.7.1; 0.8.0 is the next intended registry release. Do not bump or publish
-until acceptance and the separate release process.
+is the implementation PR, not a release PR. The package metadata is
+0.8.0, but publication still requires acceptance and the separate release
+process.
 
 ## Verified implementation
 

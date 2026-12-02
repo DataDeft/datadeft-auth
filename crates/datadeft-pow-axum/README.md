@@ -5,7 +5,7 @@ proof-of-work admission gate.
 
 ```toml
 [dependencies]
-datadeft-pow-axum = "0.7"
+datadeft-pow-axum = "0.8.0"
 ```
 
 The crate is headless. It validates and mints, and returns structured values

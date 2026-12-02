@@ -60,31 +60,31 @@ signed AWS integrations are optional.
 
 Try the [loopback Bandit example](hex/examples/bandit_magic_link/README.md)
 or see [migration from the old Port](hex/datadeft_auth/PORT-CUTOVER.md).
-The native 0.8 implementation remains a preview; check
-[release readiness](hex/datadeft_auth/RELEASE-READINESS.md) before deployment.
+See [release readiness](hex/datadeft_auth/RELEASE-READINESS.md) for the native
+0.8 release and deployment checks.
 
 ## Install
 
-This is the single install block for the libraries. You need Rust 1.99.1 or
-newer. The common case is Axum plus DynamoDB. The service crate re-exports
+Use these registry dependencies once 0.8.0 is published. You need Rust 1.99.1
+or newer. The common case is Axum plus DynamoDB. The service crate re-exports
 the keyring and lookup-key types.
 
 ```toml
 [dependencies]
-datadeft-magic-link-service = "0.7"
-datadeft-magic-link-axum    = "0.7"
-datadeft-magic-link-aws     = { version = "0.7", features = ["aws"] }
-datadeft-pow-axum           = "0.7"
-datadeft-pow-core           = "0.7"
+datadeft-magic-link-service = "0.8.0"
+datadeft-magic-link-axum    = "0.8.0"
+datadeft-magic-link-aws     = { version = "0.8.0", features = ["aws"] }
+datadeft-pow-axum           = "0.8.0"
+datadeft-pow-core           = "0.8.0"
 # Optional core crates. Add them only when you use their items directly
 # (for example, you implement KeyPurpose or read token and email types
 # that are not re-exported):
-datadeft-auth-token-core    = "0.7"
-datadeft-magic-link-core    = "0.7"
+datadeft-auth-token-core    = "0.8.0"
+datadeft-magic-link-core    = "0.8.0"
 ```
 
 ```sh
-bun add @datadeft/protect-client
+bun add @datadeft/protect-client@0.8.0
 ```
 
 Pin the crate version from crates.io and commit your lockfiles. To test an
