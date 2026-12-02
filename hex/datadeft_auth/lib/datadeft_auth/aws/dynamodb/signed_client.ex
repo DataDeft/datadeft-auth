@@ -46,7 +46,12 @@ defmodule DatadeftAuth.AWS.DynamoDB.SignedClient do
   defp cancellation(reasons) when is_list(reasons) and length(reasons) <= 100,
     do: {:error, {:transaction_canceled, Enum.map(reasons, &reason/1)}}
 
-  defp cancellation(_), do: {:error, {:transaction_canceled, []}}
+  # As in the Rust SDK: absent or null reasons read as none, and a value that
+  # is not a list does not parse, so the response counts as unavailable.
+  defp cancellation(reasons) when is_list(reasons) or is_nil(reasons),
+    do: {:error, {:transaction_canceled, []}}
+
+  defp cancellation(_), do: {:error, :unavailable}
 
   defp reason(%{"Code" => code}) when code in @reason_codes, do: code
   defp reason(%{"Code" => code}) when not is_nil(code), do: "Unknown"

@@ -183,14 +183,18 @@ async fn apply(h: &mut Harness, base: &FakeDynamoDbAuthStore, m: &mut Model, op:
             let readable = m.readable(m.sessions[index].generation);
             let record = &mut m.sessions[index];
             // Logout is idempotent: a session already revoked, or ended by
-            // dropping its storage key, also logs out.
-            assert_eq!(
-                result,
-                Ok(()),
-                "logout finds the session through the fallback"
-            );
+            // dropping its storage key, also logs out. Ok alone does not prove
+            // the fallback found it, so check that a readable session is now
+            // refused.
+            assert_eq!(result, Ok(()), "logout is idempotent");
             if readable {
                 record.revoked = true;
+                let after = h.validate(&record.cookie, None).await;
+                assert_eq!(
+                    after.as_ref().map(|_| ()).map_err(|error| *error),
+                    Err(SessionValidationError::InvalidSession),
+                    "logout finds the session through the fallback"
+                );
             }
         }
         Op::RevokeAll { user } => {

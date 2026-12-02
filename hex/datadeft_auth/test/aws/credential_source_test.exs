@@ -209,6 +209,7 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
       Agent.update(ctx.clock, &(&1 + 3_600 - 200))
       Agent.update(ctx.mode, fn _ -> :fail end)
       send(Process.whereis(name), :refresh)
+      settle(name)
       assert {:ok, %{access_key_id: "Key2"}} = CredentialSource.fetch(name)
       assert %{ready: true, last_error: :unavailable} = CredentialSource.status(name)
 
@@ -233,6 +234,7 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
     test "right after a failed refresh, callers fail fast instead of each retrying", ctx do
       Agent.update(ctx.mode, fn _ -> :fail end)
       name = start_source(ctx, source: :instance_role, ecs_relative_uri: "/x")
+      settle(name)
       assert %{ready: false, last_error: :unavailable} = CredentialSource.status(name)
 
       results = concurrently(20, fn -> CredentialSource.fetch(name) end)
@@ -553,6 +555,9 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
 
   defp concurrently(n, fun),
     do: 1..n |> Enum.map(fn _ -> Task.async(fun) end) |> Enum.map(&Task.await/1)
+
+  # status/1 reads the table without waiting: let queued refreshes finish first.
+  defp settle(name), do: :sys.get_state(name)
 
   defp unique, do: :"credential_source_#{System.unique_integer([:positive])}"
 

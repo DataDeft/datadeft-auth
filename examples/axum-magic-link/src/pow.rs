@@ -61,6 +61,10 @@ pub(super) async fn pow_validate(State(state): State<AppState>, request: Request
     };
     // During a rotation, challenges minted just before the roll carry the
     // previous secret (docs/integration.md). Try it only after the active one.
+    // `PowFlowError` does not say why a solution was rejected, so any
+    // rejection tries the previous secret. That costs one HMAC: the tag is
+    // checked before freshness and work, and only a tag valid under the
+    // previous secret can pass.
     let admission = match (verify(&state.pow_secret), &state.previous_pow_secret) {
         (Err(PowFlowError::Rejected), Some(previous)) => verify(previous),
         (admission, _) => admission,
