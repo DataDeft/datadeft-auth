@@ -31,13 +31,15 @@ defmodule DatadeftAuth.AWS.CredentialSource.SSOProfile do
 
   @spec resolve(Path.t(), binary()) :: {:ok, map()} | {:error, atom()}
   def resolve(dir, name) do
-    with true <- name?(name) || {:error, :invalid_config},
+    with :ok <- validate(name?(name), :invalid_config),
          {:ok, text} <- read(Path.join(dir, "config")),
          sections = sections(text),
          {:ok, profile} <- profile(sections, name),
-         true <-
-           Enum.all?(@unsupported, &(not Map.has_key?(profile, &1))) ||
-             {:error, :unsupported_profile},
+         :ok <-
+           validate(
+             Enum.all?(@unsupported, &(not Map.has_key?(profile, &1))),
+             :unsupported_profile
+           ),
          {:ok, account} <- match(@account, profile["sso_account_id"]),
          {:ok, role} <- match(@role, profile["sso_role_name"]),
          {:ok, cache_key, region, refreshable} <- session(sections, profile) do
@@ -84,6 +86,9 @@ defmodule DatadeftAuth.AWS.CredentialSource.SSOProfile do
       ])
 
   defp name?(name), do: is_binary(name) and Regex.match?(@name, name)
+
+  defp validate(true, _), do: :ok
+  defp validate(false, reason), do: {:error, reason}
 
   defp token?(value), do: is_binary(value) and Regex.match?(@token, value)
 
@@ -141,12 +146,12 @@ defmodule DatadeftAuth.AWS.CredentialSource.SSOProfile do
 
   # Returns the cache key, the SSO region, and whether the token can be refreshed.
   defp session(sections, %{"sso_session" => name} = profile) do
-    with true <- name?(name) || {:error, :invalid_config},
+    with :ok <- validate(name?(name), :invalid_config),
          {:ok, session} <- section(sections, "sso-session " <> name),
          {:ok, start_url} <- match(@start_url, session["sso_start_url"]),
          {:ok, region} <- region(session["sso_region"]),
-         true <- profile["sso_start_url"] in [nil, start_url] || {:error, :invalid_config},
-         true <- profile["sso_region"] in [nil, region] || {:error, :invalid_config} do
+         :ok <- validate(profile["sso_start_url"] in [nil, start_url], :invalid_config),
+         :ok <- validate(profile["sso_region"] in [nil, region], :invalid_config) do
       {:ok, name, region, true}
     end
   end
@@ -293,7 +298,7 @@ defmodule DatadeftAuth.AWS.CredentialSource.SSOProfile do
             }
           }} <- Jason.decode(body),
          true <- is_integer(expiration) and expiration > 0,
-         {:ok, %Credentials{} = credentials} <- Credentials.new(access, secret, session) do
+         {:ok, credentials} <- Credentials.new(access, secret, session) do
       {:ok, credentials, div(expiration, 1_000)}
     else
       {:ok, status, _, _} when status in [401, 403] -> {:error, :unauthorized}

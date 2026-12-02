@@ -29,7 +29,8 @@ defmodule DatadeftAuth.AWS.Client do
   OTP pass a custom transport that enforces TLS peer/hostname validation and
   does not retry, follow redirects or log credentials or payloads.
   """
-  @spec new(binary(), CredentialSource.name(), keyword()) :: {:ok, t()} | {:error, atom()}
+  @spec new(binary(), CredentialSource.name(), keyword()) ::
+          {:ok, t()} | {:error, :invalid_config}
   def new(region, source, opts \\ []) do
     with true <-
            Region.valid?(region) and CredentialSource.name?(source) and Keyword.keyword?(opts),
@@ -51,6 +52,8 @@ defmodule DatadeftAuth.AWS.Client do
   defp transport(_), do: {:error, :invalid_config}
 
   @doc false
+  @spec post(term(), :dynamodb | :secrets_manager | :ses, binary() | nil, map()) ::
+          {:ok, integer(), headers(), binary()} | {:error, :unavailable}
   def post(%__MODULE__{} = client, service, target, input) when is_map(input) do
     {host, path, scope, type} = endpoint(service, client.region)
     url = "https://" <> host <> path
@@ -119,6 +122,7 @@ defmodule DatadeftAuth.AWS.Client do
   defp expired_token?(_), do: false
 
   @doc false
+  @spec decode_map(binary()) :: {:ok, map()} | {:error, :internal}
   def decode_map(body) do
     case Jason.decode(body) do
       {:ok, value} when is_map(value) -> {:ok, value}
@@ -127,6 +131,7 @@ defmodule DatadeftAuth.AWS.Client do
   end
 
   @doc false
+  @spec error_code(map(), headers()) :: binary() | nil
   def error_code(payload, headers) do
     candidate =
       payload["__type"] || payload["code"] || payload["Code"] ||

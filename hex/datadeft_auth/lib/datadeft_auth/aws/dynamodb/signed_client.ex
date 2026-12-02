@@ -6,11 +6,13 @@ defmodule DatadeftAuth.AWS.DynamoDB.SignedClient do
   """
   @behaviour DatadeftAuth.AWS.DynamoDB.Client
   alias DatadeftAuth.AWS.Client
+  alias DatadeftAuth.AWS.DynamoDB.Client, as: DynamoDBClient
 
   @operations ~w(GetItem PutItem UpdateItem Query Scan TransactWriteItems)
   @reason_codes ~w(None ConditionalCheckFailed ItemCollectionSizeLimitExceeded TransactionConflict ProvisionedThroughputExceeded ThrottlingError ValidationError)
 
   @impl true
+  @spec request(Client.t(), String.t(), map()) :: DynamoDBClient.result()
   def request(client, operation, input) when operation in @operations and is_map(input) do
     case Client.post(client, :dynamodb, "DynamoDB_20120810." <> operation, input) do
       {:ok, 200, _, body} -> Client.decode_map(body)
