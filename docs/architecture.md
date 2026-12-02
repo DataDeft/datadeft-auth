@@ -1,10 +1,14 @@
 # Architecture
 
-This document describes the current repository.
+The repository provides reusable authentication libraries in Rust and Elixir.
+The consuming application owns routes, deployment policy, secrets, email
+templates, logs, and edge policy, and wires proof-of-work admission.
 
-The repository provides reusable authentication libraries. The consuming
-application owns routes, deployment policy, secrets, email templates, logs, and
-edge policy. It wires proof-of-work admission with `datadeft-pow-axum`.
+The Elixir package `datadeft_auth` (`hex/datadeft_auth`) mirrors the Rust
+layers below with the same token, cookie and storage formats, so Rust and
+Elixir services can share one DynamoDB table and one set of keys. This
+document names the Rust crates; the Elixir modules follow the same flows (see
+the [Elixir 0.8 plan](elixir-0.8-plan.md)).
 
 ![Components and infrastructure](diagrams/components-infrastructure.svg)
 
@@ -19,9 +23,10 @@ edge policy. It wires proof-of-work admission with `datadeft-pow-axum`.
 | `datadeft-magic-link-service` | Run request, confirmation, session, and repository logic. | Ready |
 | `datadeft-magic-link-axum` | Parse HTTP input and create safe responses. | Ready |
 | `datadeft-magic-link-aws` | Store data in DynamoDB and send email with SES. | Ready for test deployment |
+| `datadeft_auth` (Hex) | Native Elixir implementation of the layers above, with Plug helpers. | 0.8 |
 | Consuming application | Configure routes, secrets, templates, logs, and edge policy. | Required |
-| `@datadeft/protect-client` | Solve PoW in the browser. | Ready |
-| Example app (`examples/axum-magic-link`) | Show a full fake-backed Axum flow. | Available |
+| `@datadeft/protect-client` | Solve PoW in the browser, for Rust and Elixir servers. | Ready |
+| Example apps | `examples/axum-magic-link` (Axum) and `hex/examples/bandit_magic_link` (Plug/Bandit). | Available |
 
 Dependencies point one way only:
 
@@ -122,10 +127,10 @@ IP address, or client key.
 | PoW challenge tag | HMAC-SHA-256 |
 | PoW work | SHA-256 with leading zero hex characters |
 | PoW replay identity | BLAKE3 challenge digest |
-| Constant-time checks | `subtle::ConstantTimeEq` |
+| Constant-time checks | `subtle::ConstantTimeEq` (Rust), `:crypto.hash_equals/2` (Elixir) |
 | One-time auth | DynamoDB transaction or matching repository action |
 | Session revocation | Strong session reads |
-| Sensitive memory | Redacted `Debug` and `zeroize` |
+| Sensitive memory | Redacted `Debug` and `zeroize` (Rust); redacted `Inspect` (Elixir, no zeroization on BEAM) |
 | Wire encoding | Lowercase hex and Base62 |
 
 ## Complexity

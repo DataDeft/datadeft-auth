@@ -1,5 +1,9 @@
 # Security rules
 
+These rules apply to the Rust crates and the Elixir package alike. Where a
+rule names Rust `Debug`, Elixir redacts through `Inspect`. BEAM cannot zeroize
+secrets, so the Elixir package makes no zeroization claim.
+
 ## Security model
 
 Source code secrecy is not a boundary. Secrets, keys, peppers and runtime
@@ -440,6 +444,10 @@ Enumeration-resistant flows need bounded dummy work:
 ## Configuration
 
 - Production secrets come from the consuming application.
+- AWS credentials are temporary role credentials: the ECS task role or EC2
+  instance profile in production, an SSO profile for maintainers. Never
+  configure static access keys. The Elixir client accepts only these sources
+  ([AWS-CREDENTIALS.md](../hex/datadeft_auth/AWS-CREDENTIALS.md)).
 - Make cookie names, TTLs, peppers and keys configurable.
 - Use fake development values only in examples.
 - Never assume production defaults silently.

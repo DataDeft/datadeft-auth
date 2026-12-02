@@ -1,7 +1,9 @@
 # Integration guide
 
 This guide shows how to wire the datadeft-auth libraries into an Axum
-application. Read it first. Then follow it from top to bottom.
+application. Read it first. Then follow it from top to bottom. For Elixir, follow
+[hex/datadeft_auth/USAGE.md](../hex/datadeft_auth/USAGE.md); the security
+invariants and the deployment gate below apply to it too.
 
 The libraries own the auth logic. Your application owns routes, deployment
 policy, secrets, email templates, logs, and edge policy.
@@ -423,159 +425,13 @@ unchanged, so existing tables and sessions keep working.
   validator's session type, so a logout route can pass
   `validate_session_for_logout`. Calls with `validate_session` compile
   unchanged; a closure that only returns `Err(..)` needs a type annotation.
-- **Elixir:** `logout/3` revokes from any country and with an idle-expired
-  cookie. Handshake and initialization each have a 30-second deadline;
+- **Elixir (the Port package, removed in 0.8):** `logout/3` revokes from any
+  country and with an idle-expired cookie. Handshake and initialization each have a 30-second deadline;
   `request_timeout` covers ordinary operations only.
 
 ## Upgrading from 0.4
 
-0.5.0 is a breaking release. The library is pre-1.0 and has no production
-deployments. To upgrade, start with a new table and a new secret document. The
-library provides no data migration, and every existing session ends.
-
-### Ids and storage
-
-- **Hyphen ids:** user, session, attempt and admin event ids are now `usr-`,
-  `sid-`, `aid-` and `evt-` followed by lowercase hex. Session display ids are
-  `sess-`. Parsers refuse the 0.4 underscore form. Stored 0.4 users, sessions,
-  and audit events stop working. Every live session cookie also stops working,
-  because it carries the session id. Start from an empty table.
-- **Keyed lookup values** (`emh_`, `mlh_`, `mlv_`, `sih_`, `rlh_`) are
-  unchanged.
-- **Per-solve budget counters** use new `lt_` ids. An `lt_` id is an unkeyed
-  SHA-256 of the rate-limit key. A storage-key rotation does not change it.
-
-### Configuration and types
-
-- **Cookie config constructors** (`SessionCookieConfig`,
-  `ConfirmCookieConfig`, `PowProofCookieConfig`): `production(...)` is now
-  `secure(...)`, `local_development(...)` is `insecure_local(...)`, and the
-  `*_defaults()` constructors follow (`secure_defaults()`,
-  `insecure_local_defaults()`). The `secure()` getter is now `is_secure()`.
-- **Email normalization:** the library now normalizes the email.
-  `NormalizedEmail::normalize` trims and ASCII-lowercases the whole address
-  (local part included, a documented policy). `MagicLinkRequestJson` uses it.
-  0.5 renames `NormalizedEmail::parse` to `from_normalized`. It only validates,
-  and it refuses uppercase and surrounding whitespace. Remove app-side
-  normalization.
-- **Email locale and Reply-To:** `MagicLinkEmail` gains `locale`. The library
-  resolves it from the optional `locale` hint in the request against
-  `MagicLinkServiceConfig::locales` (a `LocaleAllowlist`). The library never
-  stores it. `MagicLinkRequestJson` accepts the `locale` field.
-  `SesMagicLinkOutbox::with_reply_to` sets Reply-To for every email. Remove
-  per-request outboxes.
-- **New config fields:** `MagicLinkServiceConfig` gains `country_policy`
-  (default `CountryPolicy::Exact`), `locales` (default `None`), and
-  `account_display`. `MagicLinkConfigError` gains `InvalidCountryPolicy`.
-  Struct literals and exhaustive matches must add them.
-- **Masked account:** `account_display` defaults to `AccountDisplay::Masked`.
-  The confirm page and the flow-state route show a masked account. To show
-  the full address, set `AccountDisplay::Full`.
-- **Country groups:** `MagicLinkServiceConfig::country_policy` can be
-  `CountryPolicy::eu27()`. With this policy, sessions move between EU countries.
-  Outside the group, the country match stays exact. Remove edge rewrites of the
-  country header. `ValidatedSession::country()` returns the pinned value, which
-  is `EU` for a session in the group.
-- **`CountryPolicy::pin` returns `Option<&str>`:** it returns `None` under
-  every policy when the request country is `EU` or an ISO user-assigned code.
-  `XX` and `XK` are exceptions, because they are request values. A `None`
-  counts as a missing country and fails closed.
-- **Group tags:** a group tag must be `EU` or a user-assigned code other than
-  `XX` and `XK`. Two groups cannot share a tag (`DuplicateTag`).
-- **Admin writes are versioned:**
-  `AuthAdminRepository::set_user_disabled_audited` takes
-  `expected_version: Option<u64>`. Use `None` for an unconditional disable. Use
-  `Some(version read)` for an enable. `UserSummary` carries `admin_version`. If
-  an enable loses a race, it returns `AdminError::Conflict` and writes nothing.
-  Then read again and decide again.
-- **Repeated disable:** a disable of an already-disabled user writes a
-  `DisableUser` audit event and bumps `admin_version`.
-- **Request outcome:** `request_magic_link` returns
-  `RequestMagicLinkOutcome::Sent` or `Throttled(RequestThrottle)` instead of a
-  unit struct. Count the outcome. The public answer stays the same `200`.
-- **Redirect landing mode:** this mode is new. It is for static confirm pages
-  (`with_redirect_landing`, `magic_link_landing_redirect`,
-  `magic_link_flow_state`). Server-rendered mode is unchanged.
-- **`KeyPurpose`:** every impl must declare `LARGEST_BODY_BYTES`, the largest
-  body that the purpose mints. Use 0 only for test purposes.
-
-### HTTP responses and clients
-
-- **Response contract** ([security.md](security.md#http-response-contract)):
-  - One generic `400` for shape errors (including `UnsupportedMediaType` and
-    `PayloadTooLarge`) and for an unusable link (`MagicLinkUnavailable`).
-  - `401` + `WWW-Authenticate: DD-Session` for an invalid session.
-  - The constant `503` for every fault. `Internal` no longer answers `500`.
-  - 0.5 removes `MagicLinkHttpError::Forbidden`. The library sends no `403`.
-  - `reason()` labels use namespaces (`magic_link_*`, `session_*`, `pow_*`).
-    Alert on their counts, not on raw `5xx` rates.
-- **Outbox failure:** `MagicLinkServiceError` and `MagicLinkHttpError` gain
-  `OutboxUnavailable`. It answers the same constant `503`, with the reason
-  `magic_link_outbox_unavailable`. Add it to exhaustive matches.
-- **`PowFlowError::reason()`:** `PowFlowError` now has a `reason()` label.
-  Log it internally. Never send it.
-- **Health endpoint:** add a dedicated load-balancer health endpoint. Point
-  health checks at it. A bot flood causes many `503`s by design.
-- **Browser client:** `@datadeft/protect-client` adds `protectedFetch`. On
-  `401` + `DD-PoW`, it solves and retries once. On `503`, it uses a backoff
-  with equal jitter for repeatable requests. In the frontend, replace status
-  inference with `protectedFetch`.
-- **PoW statuses and the per-solve budget:** a rejected solution, a missing or
-  invalid proof, and a used-up budget answer `401` with
-  `WWW-Authenticate: DD-PoW` (`PowFlowError` and `ProofRejection` implement
-  `IntoResponse`). Faults answer one constant `503`. The library no longer
-  sends `403` or `500` here. Replace hand-written PoW budgets and cookie
-  parsing with `admit_proof` and a `ProofBudget`. Build the `ProofBudget` over
-  `RateLimiter::check_lifetime_limit`. Every `RateLimiter` must now implement
-  that method.
-- **Strict cookie reading:** `select_cookie` is in
-  `datadeft_auth_token_core::cookie_header`, and both Axum crates re-export it.
-  It selects one cookie from the `Cookie` fields. It requires exactly one
-  occurrence and a bounded unquoted value. It skips malformed foreign cookies.
-  Do not parse `Cookie` headers by hand. Use `select_cookie`.
-- **Session rejections:** `SessionAuthRejection::kind()` returns a
-  `SessionRejectionKind` (`Invalid`, `Unavailable`, `Internal`).
-  `clear_cookie_header()` returns the header that clears the cookie on
-  `Invalid`. Apps with their own error envelope read these values. They do not
-  infer the reason from the rendered status.
-
-### Secrets
-
-- **Secret field rename:** `aws_storage_hmac_b64` is now `storage_hmac_b64`. A
-  document with the old name no longer loads.
-- **Auth secret document:** add `pow_challenge_secret_b64` and
-  `pow_proof_cookie_root_b64` (32 random bytes each, independent of the other
-  fields). Keep `kid` at 12 bytes or fewer. Remove app-owned PoW key fields.
-  Load the keys from `LoadedAuthSecrets` instead.
-- **Previous secret document (`AWSPREVIOUS`):** when it exists, it must also
-  have the 0.5 shape. Every field is mandatory, and the library checks its
-  `kid`. Do one of these:
-  - Store the first 0.5 document as a new secret. It has no `AWSPREVIOUS` yet,
-    and the loader skips the missing stage.
-  - Rewrite the previous version with both PoW fields and a `kid` of 12 bytes
-    or fewer.
-- **One value per field:** the auth secret document rejects the same value in
-  two secret fields.
-- **`kid` length:** `resolve_auth_secrets` fails for a `kid` over 38 bytes,
-  and `pow_proof_keyring` fails for one over 12 bytes.
-- **`LoadedAuthSecrets`:** you can no longer build it with a struct literal.
-  Use `LoadedAuthSecrets::from_json`.
-
-### Behavior changes
-
-- The re-enable cutoff is inclusive. The library accepts a session that it
-  creates in the same second as `enable_user`. Thus an immediate re-login
-  works.
-- `enable_user` revokes every live session first. Each one writes a
-  `RevokeSession` audit event.
-- `revoke_all_sessions` also revokes sessions that expired within the last
-  60 s (the clock-skew tolerance).
-- `domain_separated_lookup_hmac` rejects NUL in `domain` or `prefix`.
-- Sign-up during a storage-key rotation writes the email lookup row under both
-  the current and the previous key.
-- The library ignores a previous storage key that is equal to the current key.
-- `pow_proof_keyring` refuses the session and confirm cookie purposes, so the
-  PoW root never keys those cookies.
-- `SameOriginRedirect::parse` refuses a configured same-origin path that has
-  dot segments. This includes plain (`/auth/../x`) and percent-encoded
-  (`/auth/%2e%2e/x`) forms.
+0.5.0 needs a new table and a new secret document, and every 0.4 session ends;
+there is no data migration. The
+[0.5.0 upgrade summary](../CHANGELOG.md#050-2026-10-11) lists every consumer
+action.

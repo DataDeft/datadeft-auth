@@ -11,6 +11,10 @@ To integrate the libraries into your application, follow
 
 ## Can a customer use this today?
 
+This table covers the Rust crates and the browser client. For the Elixir
+package, see [hex/datadeft_auth](../hex/datadeft_auth/README.md); the
+production checklist below applies to it too.
+
 | Surface | Status | Customer action |
 | --- | --- | --- |
 | Magic-link core | Ready | Supply a clock, a CSPRNG, keyrings, a repository, a limiter, and an outbox. |
@@ -40,20 +44,19 @@ A magic-link deployment is production-ready when the app completes this list.
 8. Use the DynamoDB transaction shape for AWS.
 9. Configure DynamoDB TTL, encryption, backups, and IAM.
 10. Use strong reads for session and authentication records.
-11. Confirm that inline SES delivery fits your service level.
-12. If inline delivery is not acceptable, use a durable outbox.
-13. Configure exact same-origin confirmation.
-14. Configure fixed or same-origin redirects.
-15. Configure production-secure cookies.
-16. Validate sessions on protected routes.
-17. Scrub token-bearing request targets from logs.
-18. Scrub cookies and confirmation values from logs.
-19. Test replay, concurrent confirmation, rollback, and logout.
-20. Test post-revocation visibility.
-21. Follow the normalized-email storage controls in [security.md](security.md).
-22. Run `mise run verify`.
-23. Run the integration tests of the consuming app.
-24. Pin the crate version from crates.io and commit your lockfiles.
+11. Confirm that inline SES delivery fits your service level; if not, use a
+    durable outbox.
+12. Configure exact same-origin confirmation.
+13. Configure fixed or same-origin redirects.
+14. Configure production-secure cookies.
+15. Validate sessions on protected routes.
+16. Scrub token-bearing request targets, cookies and confirmation values from
+    logs.
+17. Test replay, concurrent confirmation, rollback, logout, and
+    post-revocation visibility.
+18. Follow the normalized-email storage controls in [security.md](security.md).
+19. Run the integration tests of the consuming app.
+20. Pin the released package version and commit your lockfiles.
 
 The library ships PoW admission. The project recommends it. Only
 country-aware difficulty (MVP-013) is open.
@@ -68,11 +71,13 @@ country-aware difficulty (MVP-013) is open.
 | MVP-007 | P1 | Decided | Store the normalized email at rest. DynamoDB KMS and IAM protect it. Do not add app-side field encryption. |
 | MVP-013 | PoW | Not ready | Define the trusted country source and difficulty policy. |
 | MVP-021 | Assurance | Future | Add simulation and bounded checks. Fuzz targets exist (`mise run fuzz`). |
-| V06-001 | 0.6 | Planned | GDPR erasure (`erase_user`). The model is ready: `spec/tla/Erasure.tla`. |
-| V06-003 | 0.6 | Planned | Locale-keyed confirm pages in redirect landing mode. |
-| V06-004 | 0.6 | Planned | Finer internal reasons for landing and confirm failures (expired, consumed, throttled, wrong verifier). |
-| V06-005 | 0.6 | Done | Docs: `Referrer-Policy` `strict-origin` compared with `no-referrer` ([security.md](security.md#magic-link-url-handling)). |
-| V06-006 | 0.6 | Planned | Reference log probe in the example (CeleraTax offered theirs). |
+| V06-001 | Proposed | Needs approval | GDPR erasure (`erase_user`). The model is ready: `spec/tla/Erasure.tla`. |
+| V06-003 | Proposed | Needs approval | Locale-keyed confirm pages in redirect landing mode. |
+| V06-004 | Proposed | Deferred | Finer internal reasons for landing and confirm failures (expired, consumed, throttled, wrong verifier). |
+| V06-006 | Proposed | Needs approval | Reference log probe in the example. |
+
+[feature-assessments.md](feature-assessments.md) applies the feature
+justification to each proposed item.
 
 ## PoW decisions
 

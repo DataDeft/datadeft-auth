@@ -1,18 +1,8 @@
 # Elixir 0.8 plan
 
-Status: owner-approved in the planning conversation, including byte-for-byte
-Rust parity and minimal additional Rust code. Crypto dependency selection and
-any project-specific native runtime component were separately gated below.
-
-The owner approved removing the former crypto-only Rustler bridge after a
-compiler-free parity and performance probe. Use OTP-backed JOSE and pure
-Elixir BLAKE3, without an alternate provider or data format. The decision and
-failure contract are recorded in
-[`hex/datadeft_auth/CRYPTO-DEPENDENCIES.md`](../hex/datadeft_auth/CRYPTO-DEPENDENCIES.md).
-Delivery: all 0.8 work is on `feat/elixir-0.8` in draft PR #45, including the
-foundation through `211b3e3`. The owner approved moving those commits off `main`
-after preserving them in the PR. The 0.7 baseline retains its unrelated URL
-security patch. Build small tested commits. Do not publish from this work.
+Status: owner-approved, including byte-for-byte Rust parity and minimal
+additional Rust code. The native package replaces the former Port binding,
+which 0.8 removes.
 
 ## Goal
 
@@ -21,41 +11,6 @@ byte-for-byte compatibility as Rust 0.7.0. Rust and Elixir must work together in
 one system: cookies, magic links, PoW challenges/proofs, keys and DynamoDB records
 must be interchangeable. Preserve security behavior, not just successful flows.
 No new token formats, storage shapes or compatibility fallbacks.
-
-Implement shared DynamoDB data first: both servers must safely use the same table,
-account identities, sessions, revocations, limits and rotation state. Broader
-cross-language wire/crypto parity remains the target, but sharing application
-code or introducing a native wrapper is not a prerequisite for this first step.
-Measure what can be reused as implementation proceeds; do not build a generic
-sharing layer.
-
-## Repository layout (owner-approved)
-
-- `crates/`: existing Rust libraries; keep their current locations.
-- `hex/datadeft_auth/`: one publishable Elixir package, including `lib/`, `test/`,
-  `mix.exs`, `mix.lock` and package-local tasks/configuration.
-- `hex/examples/bandit_magic_link/`: independent Mix consumer example.
-- `hex/`: all Elixir-specific code, tests, examples, scripts and documentation.
-  No root Mix umbrella and no Elixir implementation under `packages/`.
-- `packages/dd-protect-client/`: one browser client shared by both servers.
-- `examples/axum-magic-link/`: existing Rust example.
-- `spec/compatibility/`: language-neutral contract and shared synthetic vectors.
-- Root configuration, `.github/`, `scripts/` and `docs/`: repository orchestration,
-  release configuration and cross-language documentation. Elixir code stays in
-  `hex/`; root tasks may invoke it.
-
-Mirror the Rust layers under `hex/datadeft_auth/lib/datadeft_auth/`: `token/`,
-`magic_link/core/`, `magic_link/service/`, `magic_link/plug/`, `pow/core/`,
-`pow/plug/` and `aws/`. Keep tests similarly organized, with fakes in test support.
-Create files as needed rather than prebuilding empty abstractions.
-
-Use one Hex package, `datadeft_auth`, with separate Token, MagicLink.Core,
-MagicLink.Service, MagicLink.Plug, AWS, PoW.Core and PoW.Plug namespaces.
-Core functions receive time, entropy and loaded keys. Services use behaviours;
-adapters own IO. Plug supplies HTTP integration; Bandit runs the example only.
-No Phoenix, Port, project-owned NIF or worker-pool framework. Use OTP crypto
-where compatible and the two reviewed BEAM providers for the missing primitives.
-Do not claim deterministic secret zeroization on BEAM.
 
 ## Feature justification
 
@@ -66,7 +21,7 @@ Do not claim deterministic secret zeroization on BEAM.
 3. Gap: the binding requires Rust and a transport process. A new incompatible
    format would prevent the required mixed-language deployment.
 4. Smallest solution: one Elixir package mirroring the existing layers and exact
-   formats, with shared compatibility vectors. Keeping the Port or the NIF would
+   formats, with shared compatibility vectors. Keeping the Port or a NIF would
    retain build and distribution requirements the BEAM providers avoid.
 5. Cost: maintaining two security implementations, exact crypto/framing parity,
    AWS dependencies and mixed-language integration tests. No format migration or
@@ -74,48 +29,49 @@ Do not claim deterministic secret zeroization on BEAM.
 6. Proof: fixed-input byte comparisons, bidirectional verification, shared-table
    race tests, browser interoperability and a clean Hex consumer without Rust.
 
-## Iterations (one PR)
+## Decisions
 
-1. **Freeze the contract.** Inventory Rust public workflows and exact wire/storage
-   formats. Record a parity checklist covering auth, sessions, account lookup,
-   admin, country/locale policy, rotation, limits and HTTP refusals. Create shared
-   deterministic vectors from Rust using test-only entropy and clocks. Reuse the
-   existing datadeft-auth libraries and test-support APIs as the reference; add
-   only tiny test/vector glue where needed. Do not reimplement Rust auth logic,
-   create a second Rust service, restore the Port, or add a general bridge layer.
-2. **Prove shared-data compatibility first.** Implement the exact DynamoDB key
-   derivation, attribute encoding and repository semantics needed for a small
-   cross-language test against one DynamoDB Local table. Reuse existing Rust
-   adapters; add only necessary test glue. Prove account identity and atomic
-   writes before expanding to the full repository contract in iteration 6.
-3. **Prove crypto parity.** Implement canonical Base62, exact Branca
-   XChaCha20-Poly1305 framing, HKDF/HMAC and BLAKE3 compatibility. Use OTP crypto
-   where compatible, JOSE for the Branca AEAD and `b3` for bounded BLAKE3 hashes.
-   Do not substitute AES-GCM or SHA-256 for existing algorithms. If a required
-   primitive cannot reasonably be delivered without custom native code, stop for
-   owner review rather than silently changing the scope or format.
-4. **Implement pure cores.** Exact email normalization, identifiers, magic-link
-   grammar/lookups, cookie bodies/keyrings and PoW mint/verify. Compare identical
-   bytes with fixed inputs and accept each language's output in the other.
-5. **Implement services.** Request, scanner-safe landing/confirmation, atomic
-   consume/session creation, validation/refresh/logout, account lookup and audited
-   administration. Inject repositories, limiters, delivery, clocks and entropy.
-   Use a simple serialized in-memory adapter for tests/development only.
-6. **Implement AWS.** Match DynamoDB keys, attributes, transactions, conditions,
-   consistency, retention and rotation; add SES and Secrets Manager adapters.
-   Test both implementations against the same DynamoDB Local table, including
-   cross-language consume races, revocation, account uniqueness, key rotation and
-   shared PoW lifetime budgets. Never assume exact bytes alone prove atomicity.
-7. **Implement HTTP.** Small Plug helpers plus a Bandit example matching the Rust
-   reference flow. Preserve cookies, same-origin/CSRF checks, headers, body bounds,
-   generic refusals and existing browser PoW compatibility. Applications own routes,
-   rendering, authorization and edge controls.
-8. **Finish the single PR.** Remove dangling Port references in workspace tasks,
-   CI, release checks and docs without disturbing unrelated staged changes. Check
-   the exact Hex archive and a clean Mix release consumer without a Rust
-   toolchain. Run `mise run verify`,
-   mixed-language tests and an independent security review. Document any checks
-   that could not run. Version 0.8 through the repository's release process.
+- Rust 0.7.0 is the frozen reference; review any reference change explicitly.
+  Additional Rust is limited to compatibility-test glue over the existing
+  libraries: no second Rust service, Port, NIF or general bridge layer.
+- Crypto: OTP `:crypto` where compatible, OTP-backed JOSE for the Branca AEAD
+  and pure-Elixir BLAKE3 (`b3`), with no alternate provider or data format. The
+  former crypto-only Rustler bridge was removed after a compiler-free parity and
+  performance probe. A native extension or algorithm change needs a separate
+  decision. See
+  [`CRYPTO-DEPENDENCIES.md`](../hex/datadeft_auth/CRYPTO-DEPENDENCIES.md).
+- Do not claim deterministic secret zeroization on BEAM.
+- Production storage is AWS only: the same DynamoDB table as Rust, SES delivery
+  and Secrets Manager keys. No Postgres/Ecto backend or storage-callback API.
+- AWS credentials come only from an SSO profile or the instance role, resolved
+  by the library (owner decision 2026-12-01; see
+  [`AWS-CREDENTIALS.md`](../hex/datadeft_auth/AWS-CREDENTIALS.md)).
+- Deployment targets: Linux glibc (Debian) and musl (Alpine) on x86-64 and
+  ARM64, tested natively in CI. No 32-bit x86 or Windows; macOS is for
+  development only.
+- Runtime baseline: Elixir >= 1.16 and OTP >= 26.
+- Hex: public `datadeft_auth` under the personal Hex account `l1x`; no paid
+  organization.
+
+## Repository layout
+
+- `crates/`: Rust libraries.
+- `hex/datadeft_auth/`: the one publishable Elixir package (`lib/`, `test/`,
+  `mix.exs`, `mix.lock`, package-local tasks).
+- `hex/examples/`: independent Mix consumers (`bandit_magic_link`,
+  `aws_transports`).
+- `packages/dd-protect-client/`: one browser client shared by both servers.
+- `examples/axum-magic-link/`: the Rust reference example.
+- `spec/compatibility/`: language-neutral contract and shared synthetic vectors.
+- Root configuration, `.github/`, `scripts/` and `docs/`: repository
+  orchestration and cross-language documentation. Elixir code stays in `hex/`;
+  root tasks may invoke it. No root Mix umbrella.
+
+`hex/datadeft_auth/lib/datadeft_auth/` mirrors the Rust layers: `token/`,
+`magic_link/core/`, `magic_link/service/`, `magic_link/plug/`, `pow/core/`,
+`pow/plug/` and `aws/`. Core functions receive time, entropy and loaded keys.
+Services use behaviours; adapters own IO. Plug supplies HTTP integration;
+Bandit runs the example only. No Phoenix or worker-pool framework.
 
 ## Done means
 
@@ -123,25 +79,16 @@ Do not claim deterministic secret zeroization on BEAM.
   outputs match Rust byte for byte; production entropy remains fresh CSPRNG data.
 - Rust-issued values work in Elixir and Elixir-issued values work in Rust.
 - Both implementations safely share records, account identities, revocations,
-  limits and rotation state during rolling deployment.
+  limits and rotation state during rolling deployment. Exact bytes alone never
+  prove atomicity: cross-language races run against one DynamoDB Local table.
 - Tamper, malformed input, expiry, replay, failure and concurrency tests pass.
 - GET never consumes; confirmation creates at most one session; logout revokes
   before cookie clearing; storage/limiter failures fail closed.
 - Rust is required for mixed-language repository compatibility checks, not
   for a Hex package build or a bundled Mix release.
 
-## Implementation tracking
-
-The itemized test-first checklist lives in
-[`hex/datadeft_auth/IMPLEMENTATION.md`](../hex/datadeft_auth/IMPLEMENTATION.md).
-Shared vectors and parity checks live in
-[`spec/compatibility/`](../spec/compatibility/README.md).
-
-## Decisions before implementation
-
-- Scope and one-package namespace layout: approved by the owner.
-- Rust 0.7.0 is the frozen reference; review any reference changes explicitly.
-- Keep additional Rust limited to necessary compatibility-test glue over existing
-  libraries.
-- OTP-backed JOSE and pure-Elixir BLAKE3 are approved as described above.
-  A native extension or algorithm change requires a separate decision.
+The itemized checklist is
+[`hex/datadeft_auth/IMPLEMENTATION.md`](../hex/datadeft_auth/IMPLEMENTATION.md);
+shared vectors and parity checks are in
+[`spec/compatibility/`](../spec/compatibility/README.md); release evidence is
+in [`RELEASE-READINESS.md`](../hex/datadeft_auth/RELEASE-READINESS.md).
