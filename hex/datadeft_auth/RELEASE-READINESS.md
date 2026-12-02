@@ -1,9 +1,10 @@
 # Elixir 0.8.0 release readiness
 
-**Not release-ready.** [PR #45](https://github.com/DataDeft/datadeft-auth/pull/45)
-is the implementation PR, not a release PR. The package metadata is
-0.8.0, but publication still requires acceptance and the separate release
-process.
+This document records pre-release evidence and publication criteria for
+the 0.8.0 implementation in [PR #45](https://github.com/DataDeft/datadeft-auth/pull/45).
+It is not a live status page. Check [Hex](https://hex.pm/packages/datadeft_auth)
+for published versions. Publication follows the separate
+[release process](https://github.com/DataDeft/datadeft-auth/blob/main/docs/releasing.md).
 
 ## Verified implementation
 

@@ -1,6 +1,6 @@
 # Independent proof-of-work admission
 
-This part of the 0.8 preview matches the Rust challenge, solve, `dd_pow`
+The Elixir PoW implementation matches the Rust challenge, solve, `dd_pow`
 proof-cookie and per-solve counter formats. It does not depend on magic links
 or sessions. A proof only grants work-based admission, not authentication.
 

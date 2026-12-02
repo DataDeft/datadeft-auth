@@ -4,9 +4,10 @@ Reusable Rust authentication libraries: proof-of-work (PoW), encrypted session
 tokens, and scanner-safe magic-link login. Small, deterministic, IO-free cores
 plus optional framework and cloud adapters.
 
-**Status:** pre-1.0. The Rust crates are on crates.io and the TypeScript client
-is on npm. The Elixir 0.8 package is an unpublished preview. See the
-[release history](CHANGELOG.md).
+**Status:** pre-1.0. See the [release history](CHANGELOG.md) and check package
+versions on [crates.io](https://crates.io/crates/datadeft-magic-link-service),
+[npm](https://www.npmjs.com/package/@datadeft/protect-client), and
+[Hex](https://hex.pm/packages/datadeft_auth).
 
 [Crates](#crates) · [Hex](#hex)
 
