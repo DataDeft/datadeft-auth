@@ -105,4 +105,5 @@ The shared local gate exercises the signed request builder and production
 DynamoDB response decoder. `mise run aws-transports-verify` also tests socket
 reuse, hostname refusal, and no POST replay over loopback TLS. Neither gate
 proves AWS IAM, deployed TLS, SES delivery, or Secrets Manager access. For
-the ECS gate and live smoke, see [release readiness](RELEASE-READINESS.md).
+the live smoke and ECS deployment checks, see
+[deployment validation](RELEASE-READINESS.md#deployment-validation).

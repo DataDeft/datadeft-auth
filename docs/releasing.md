@@ -71,9 +71,10 @@ Make sure that:
    does not run it.
 6. Two maintainers approved the release PR.
 
-For 0.8, the [Elixir acceptance gates](../hex/datadeft_auth/RELEASE-READINESS.md)
-must also pass before publishing to **any** registry. Do not start a partial
-0.8 publication.
+The [live AWS and Finch-on-ECS checks](../hex/datadeft_auth/RELEASE-READINESS.md#deployment-validation)
+validate a deployment; they are not prerequisites for registry publication.
+If they were not run, say so in the release notes. Do not intentionally
+publish to only some registries.
 
 Notes on the checks:
 

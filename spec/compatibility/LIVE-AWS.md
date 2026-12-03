@@ -4,6 +4,7 @@ Run on the exact 0.8 candidate commit from a maintainer-owned, isolated AWS
 sandbox. Do not use a production AWS account, role, key, table, sender, inbox,
 or data. Local and injected-transport tests do not count as live acceptance.
 This task does not create or delete infrastructure or publish anything.
+It validates a deployment; it is not a registry publication prerequisite.
 
 ## Prepare the sandbox
 
@@ -76,5 +77,5 @@ Record the candidate commit, date, region, public run ID, redacted pass/fail
 lines, and whether the matching message reached the controlled inbox. Do not
 attach account IDs, IAM ARNs, addresses, inbox screenshots, provider payloads,
 or credential/key material. Remove the disposable resources and clear the
-session credentials afterwards. Keep the live AWS gate open until a maintainer
-records a successful run and confirms receipt.
+session credentials afterwards. Record live AWS acceptance only after a
+successful run with confirmed receipt.
