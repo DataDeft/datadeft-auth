@@ -488,6 +488,7 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
             "aws_secret_access_key = secret",
             "aws_session_token = token",
             "credential_process = /usr/local/bin/creds",
+            "credential_process =",
             "role_arn = arn:aws:iam::111122223333:role/x",
             "source_profile = base",
             "credential_source = Ec2InstanceMetadata",
@@ -497,6 +498,8 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
           dir,
           session_profile() |> String.replace("[profile dev]\n", "[profile dev]\n#{line}\n")
         )
+
+        assert {:error, :unsupported_profile} = SSOProfile.resolve(dir, "dev")
 
         assert {:error, :invalid_config} = start_sso_link(dir),
                line

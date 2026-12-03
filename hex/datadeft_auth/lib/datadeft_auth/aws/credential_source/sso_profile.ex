@@ -35,11 +35,7 @@ defmodule DatadeftAuth.AWS.CredentialSource.SSOProfile do
          {:ok, text} <- read(Path.join(dir, "config")),
          sections = sections(text),
          {:ok, profile} <- profile(sections, name),
-         :ok <-
-           validate(
-             Enum.all?(@unsupported, &(not Map.has_key?(profile, &1))),
-             :unsupported_profile
-           ),
+         :ok <- reject_unsupported_keys(profile),
          {:ok, account} <- match(@account, profile["sso_account_id"]),
          {:ok, role} <- match(@role, profile["sso_role_name"]),
          {:ok, cache_key, region, refreshable} <- session(sections, profile) do
@@ -139,6 +135,14 @@ defmodule DatadeftAuth.AWS.CredentialSource.SSOProfile do
   end
 
   defp profile(sections, name), do: section(sections, "profile " <> name)
+
+  defp reject_unsupported_keys(profile) do
+    if Map.take(profile, @unsupported) == %{} do
+      :ok
+    else
+      {:error, :unsupported_profile}
+    end
+  end
 
   defp section(sections, header) do
     with :error <- Map.fetch(sections, header), do: {:error, :invalid_config}
