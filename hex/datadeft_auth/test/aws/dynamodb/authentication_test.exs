@@ -136,17 +136,22 @@ defmodule DatadeftAuth.AWS.DynamoDB.AuthenticationTest do
   end
 
   test "positional cancellation attribution, precedence and outages match Rust" do
+    failed = "ConditionalCheckFailed"
+    none = "None"
+
     for {codes, expected} <- [
-          {["ConditionalCheckFailed", "None", "None", "None", "None"], :rejected},
-          {["None", "ConditionalCheckFailed", "None", "None", "None"], :session_conflict},
-          {["None", "None", "None", "ConditionalCheckFailed", "None"], :user_conflict},
-          {["None", "ConditionalCheckFailed", "None", "ConditionalCheckFailed", "None"],
-           :user_conflict},
-          {["ConditionalCheckFailed", "None", "None", "ConditionalCheckFailed", "None"],
-           :rejected},
-          {["ConditionalCheckFailed", "None", "None", "TransactionConflict", "None"],
-           :unavailable},
-          {["None", "None", "None", "None", "None"], :internal},
+          {[failed, none, none, none, none], :rejected},
+          {[none, failed, none, none, none], :session_conflict},
+          {[nil, none, failed, none, none], :session_conflict},
+          {[none, none, none, failed, none], :user_conflict},
+          {[none, none, none, none, none, failed], :user_conflict},
+          {[none, failed, none, failed, none], :user_conflict},
+          {[failed, none, none, failed, none], :rejected},
+          {[failed, none, none, "TransactionConflict", none], :unavailable},
+          {[failed, none, none, none, none, "Unknown"], :unavailable},
+          {List.duplicate(none, 5), :internal},
+          {List.duplicate(failed, 4), :internal},
+          {List.duplicate(failed, 7), :internal},
           {[], :internal}
         ] do
       {store, command} = fixture({:error, {:transaction_canceled, codes}})

@@ -72,9 +72,7 @@ defmodule DatadeftAuth.AWS.AuthSecrets do
   defp parse(document) when is_binary(document) and byte_size(document) in 1..65_536 do
     with {:ok, %Jason.OrderedObject{values: pairs}} <-
            Jason.decode(document, objects: :ordered_objects),
-         fields = Enum.filter(pairs, fn {key, _} -> key in @known_fields end),
-         values = Map.new(fields),
-         true <- length(fields) == map_size(values),
+         {:ok, values} <- unique_known_fields(pairs),
          %{"kid" => kid, "mint_until_unix" => mint, "verify_until_unix" => verify} <- values,
          true <- Keyring.valid_kid?(kid) and valid_window?(mint, verify),
          {:ok, keys} <- decode_keys(values),
@@ -86,6 +84,17 @@ defmodule DatadeftAuth.AWS.AuthSecrets do
   end
 
   defp parse(_), do: :error
+
+  defp unique_known_fields(pairs) do
+    fields = Enum.filter(pairs, fn {key, _} -> key in @known_fields end)
+    values = Map.new(fields)
+
+    if length(fields) == map_size(values) do
+      {:ok, values}
+    else
+      :error
+    end
+  end
 
   defp valid_window?(mint, verify),
     do:

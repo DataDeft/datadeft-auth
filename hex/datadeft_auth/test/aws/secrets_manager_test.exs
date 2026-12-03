@@ -121,6 +121,16 @@ defmodule DatadeftAuth.AWS.SecretsManagerTest do
     assert unchanged.previous_pow_challenge_secret == nil
   end
 
+  test "rejects identical known duplicates and ignores unknown duplicates" do
+    json = Jason.encode!(document("active", 11))
+    repeated_kid = String.replace_prefix(json, "{", ~s({"kid":"active",))
+    assert {:error, :internal} = AuthSecrets.from_json(repeated_kid)
+
+    repeated_app_field = String.replace_prefix(json, "{", ~s({"app_field":null,))
+    assert {:ok, expected} = AuthSecrets.from_json(json)
+    assert AuthSecrets.from_json(repeated_app_field) == {:ok, expected}
+  end
+
   defp document(kid, byte) do
     %{
       "kid" => kid,

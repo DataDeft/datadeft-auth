@@ -173,11 +173,14 @@ defmodule DatadeftAuth.AWS.DynamoDB.Authentication do
 
   # Same fixed action positions as Rust, including variable-length user tail.
   defp cancellation(codes) when is_list(codes) and length(codes) in 5..6 do
+    [challenge, session, session_index | user_actions] = codes
+    failed = "ConditionalCheckFailed"
+
     cond do
-      Enum.any?(codes, &(&1 not in [nil, "None", "ConditionalCheckFailed"])) -> :unavailable
-      Enum.at(codes, 0) == "ConditionalCheckFailed" -> :rejected
-      Enum.any?(Enum.drop(codes, 3), &(&1 == "ConditionalCheckFailed")) -> :user_conflict
-      Enum.any?(Enum.slice(codes, 1, 2), &(&1 == "ConditionalCheckFailed")) -> :session_conflict
+      Enum.any?(codes, &(&1 not in [nil, "None", failed])) -> :unavailable
+      challenge == failed -> :rejected
+      failed in user_actions -> :user_conflict
+      failed in [session, session_index] -> :session_conflict
       true -> :internal
     end
   end
