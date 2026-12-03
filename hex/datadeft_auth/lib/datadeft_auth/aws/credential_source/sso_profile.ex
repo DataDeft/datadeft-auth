@@ -125,8 +125,9 @@ defmodule DatadeftAuth.AWS.CredentialSource.SSOProfile do
     |> elem(1)
   end
 
+  # As in the AWS SDKs, [profile default] takes priority and [default] is then ignored.
   defp profile(sections, "default") do
-    with {:error, _} <- section(sections, "default"), do: section(sections, "profile default")
+    with {:error, _} <- section(sections, "profile default"), do: section(sections, "default")
   end
 
   defp profile(sections, name), do: section(sections, "profile " <> name)

@@ -310,6 +310,24 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
                Path.join(dir, "sso/cache/7487b5b67d5fa1132cf33fa93ae51ef38cc37752.json")
     end
 
+    test "the default profile prefers [profile default] over [default], like the AWS SDKs", %{
+      tmp_dir: dir
+    } do
+      config(dir, String.replace(session_profile(), "[profile dev]", "[default]"))
+      assert {:ok, %{role: "Developer"}} = SSOProfile.resolve(dir, "default")
+
+      profile_default = String.replace(session_profile(), "[profile dev]", "[profile default]")
+
+      for ignored <- [
+            "[default]\nsso_session = corp\nsso_account_id = 111122223333\nsso_role_name = Primary\n",
+            "[default]\nregion = eu-west-1\n",
+            "[default]\n"
+          ] do
+        config(dir, profile_default <> "\n" <> ignored)
+        assert {:ok, %{role: "Developer"}} = SSOProfile.resolve(dir, "default")
+      end
+    end
+
     test "a legacy profile uses the start URL cache and never refreshes", %{tmp_dir: dir} do
       config(dir, """
       [profile dev]
