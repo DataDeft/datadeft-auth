@@ -23,6 +23,11 @@ defmodule DatadeftAuth.Token.Branca do
   @max_sealed @tag_bytes + @max_payload
   @max_token 1437
 
+  # Rust's pre-decrypt cap: Base62 expansion of header, payload and tag, rounded up.
+  @doc false
+  def max_token_chars(payload_bytes),
+    do: ceil((@header_bytes + payload_bytes + @tag_bytes) * (:math.log(256) / :math.log(62)))
+
   @spec encode(binary(), binary(), non_neg_integer()) ::
           {:ok, binary()} | {:error, :invalid_input | :unavailable}
   def encode(payload, key, timestamp)

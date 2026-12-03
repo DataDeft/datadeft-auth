@@ -25,11 +25,11 @@ defmodule DatadeftAuth.Token.BoundCookie do
 
   def open(value, ring, now, ages, skew \\ @default_skew)
 
-  def open(value, %Keyring{} = ring, now, {idle, absolute}, skew) do
+  def open(value, %Keyring{} = ring, now, {idle, absolute} = ages, skew) do
     {_, typ, cap, _, lifetime} = Keyring.parameters(Keyring.purpose(ring))
 
-    with :ok <- check_open_times(now, skew, {idle, absolute}, lifetime),
-         {:ok, kid, token} <- unwrap(value, encoded_token_cap(cap)),
+    with :ok <- check_open_times(now, skew, ages, lifetime),
+         {:ok, kid, token} <- unwrap(value, Branca.max_token_chars(cap)),
          {:ok, key} <- Keyring.verification_key(ring, kid, now),
          {:ok, {timestamp, nonce, payload}} <- Branca.decode(token, key),
          true <- fresh?(timestamp, now, idle, skew),
@@ -62,7 +62,7 @@ defmodule DatadeftAuth.Token.BoundCookie do
   end
 
   defp frame(typ, kid, iat, body, cap) when is_binary(body) do
-    if 7 + byte_size(typ) + byte_size(kid) + byte_size(body) <= cap do
+    if Keyring.frame_bytes(typ, kid, byte_size(body)) <= cap do
       {:ok,
        <<1, iat::32, byte_size(typ), typ::binary, byte_size(kid), kid::binary, body::binary>>}
     else
@@ -80,10 +80,6 @@ defmodule DatadeftAuth.Token.BoundCookie do
        do: {:ok, iat, body}
 
   defp unframe(_, _, _), do: {:error, :invalid_token}
-
-  # Rust's pre-decrypt cap accounts for Base62 expansion of header, payload and tag.
-  defp encoded_token_cap(payload_cap),
-    do: ceil((45 + payload_cap) * (:math.log(256) / :math.log(62)))
 
   defp unwrap("v1." <> rest, token_cap) when byte_size(rest) <= 65 + token_cap do
     case :binary.split(rest, ".") do

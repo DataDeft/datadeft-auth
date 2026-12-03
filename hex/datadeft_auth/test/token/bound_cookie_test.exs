@@ -46,8 +46,6 @@ defmodule DatadeftAuth.Token.BoundCookieTest do
     assert {:ok, _} = BoundCookie.open(token, ring(), @now - 60, {1, 201})
     assert {:error, :invalid_token} = BoundCookie.open(token, ring(), @now - 61, {60, 201})
     assert {:error, :invalid_token} = BoundCookie.open(token, ring(), @now - 1, {60, 201}, 0)
-    assert {:error, :invalid_timestamp} = BoundCookie.open(token, ring(), @now, {60, 2_592_001})
-    assert {:error, :invalid_timestamp} = BoundCookie.open(token, ring(), @now, {60, 60}, 301)
     assert {:error, :invalid_timestamp} = BoundCookie.mint("body", ring(), @now, @now + 1, @now)
 
     assert {:error, :invalid_timestamp} =

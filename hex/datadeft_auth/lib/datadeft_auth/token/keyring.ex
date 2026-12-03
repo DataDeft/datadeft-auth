@@ -54,6 +54,10 @@ defmodule DatadeftAuth.Token.Keyring do
 
   def valid_kid?(_), do: false
 
+  # Bound-cookie frame: version, iat (4 bytes), type length, type, kid length, kid, body.
+  @doc false
+  def frame_bytes(type, kid, body_bytes), do: 7 + byte_size(type) + byte_size(kid) + body_bytes
+
   @doc false
   def minting_key(%__MODULE__{active: kid, slots: slots}, now) do
     case Map.fetch(slots, kid) do
@@ -94,9 +98,9 @@ defmodule DatadeftAuth.Token.Keyring do
   end
 
   defp insert_slot(purpose, kid, root, mint, verify, active, keys) do
-    {info, type, payload_cap, largest_body, _} = parameters(purpose)
+    {info, _, _, _, _} = parameters(purpose)
 
-    if valid_kid_for_cookie?(kid, type, payload_cap, largest_body) and
+    if valid_kid_for_cookie?(kid, purpose) and
          is_binary(root) and byte_size(root) == 32 and not Map.has_key?(keys, kid) do
       key = derive_cookie_key(root, info, kid)
       {:ok, active, Map.put(keys, kid, {key, mint, verify})}
@@ -105,8 +109,10 @@ defmodule DatadeftAuth.Token.Keyring do
     end
   end
 
-  defp valid_kid_for_cookie?(kid, type, payload_cap, largest_body) do
-    valid_kid?(kid) and byte_size(kid) + byte_size(type) + 7 + largest_body <= payload_cap
+  # The largest body for the purpose must still fit the frame with this kid.
+  defp valid_kid_for_cookie?(kid, purpose) do
+    {_, type, payload_cap, largest_body, _} = parameters(purpose)
+    valid_kid?(kid) and frame_bytes(type, kid, largest_body) <= payload_cap
   end
 
   defp derive_cookie_key(root, info, kid) do
