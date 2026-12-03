@@ -6,6 +6,19 @@ All notable changes to this workspace are recorded here. The format follows
 
 ## Unreleased
 
+## 0.8.0 (2026-12-03)
+
+<!-- Release notes generated using configuration in .github/release.yml at main -->
+
+## What's Changed
+* chore(ts): format and verify every TypeScript file by @l1x in https://github.com/DataDeft/datadeft-auth/pull/43
+* test: cover Axum-to-Bandit login in Chromium by @l1x in https://github.com/DataDeft/datadeft-auth/pull/47
+* feat(elixir)!: complete native 0.8.0 authentication by @l1x in https://github.com/DataDeft/datadeft-auth/pull/45
+* docs(release): separate AWS deployment acceptance from publication by @l1x in https://github.com/DataDeft/datadeft-auth/pull/52
+
+
+**Full Changelog**: https://github.com/DataDeft/datadeft-auth/compare/v0.7.1...v0.8.0
+
 ## 0.7.1 (2026-11-27)
 
 <!-- Release notes generated using configuration in .github/release.yml at main -->
