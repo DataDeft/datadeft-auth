@@ -223,6 +223,27 @@ defmodule DatadeftAuth.MagicLink.PlugTest do
     refute failed.resp_body =~ failed.private.datadeft_auth_reason
   end
 
+  test "request accepts nullable locale but no other optional JSON fields", %{
+    web: web,
+    store: store
+  } do
+    for extra <- [~s(,"locale":false), ~s(,"locale":null,"extra":true)] do
+      body = String.replace_suffix(@request_body, "}", extra <> "}")
+      response = Web.request(json(:post, "/auth/magic-link/request", body), web)
+      assert {response.status, response.resp_body} == {400, @bad_request}
+    end
+
+    assert Agent.get(store, & &1.row) == nil
+    refute_received {:mail, _}
+
+    for locale <- ["null", ~s("de-AT")] do
+      body = String.replace_suffix(@request_body, "}", ~s(,"locale":#{locale}}))
+      response = Web.request(json(:post, "/auth/magic-link/request", body), web)
+      assert {response.status, response.resp_body} == {200, ~s({"status":"ok"})}
+      assert_received {:mail, _}
+    end
+  end
+
   test "open is scanner-safe and non-reflective; flow state checks fetch site and duplicate cookies",
        %{web: web, store: store} do
     {open, token, cookie} = open_flow(web)

@@ -107,10 +107,21 @@ defmodule DatadeftAuth.MagicLink.Service.RequestTest do
     assert_receive {:persist, _}
     refute_received {:deliver, _}
 
-    {service, _} = service(deliver: {:error, :unavailable})
-    assert Request.request(service, @email, true, true) == {:error, :outbox_unavailable}
-    assert_receive {:persist, _}
-    assert_receive {:deliver, %{locale: nil}}
+    for {result, expected} <- [
+          {{:error, :unavailable}, :outbox_unavailable},
+          {{:error, :rate_limited}, :outbox_unavailable},
+          {{:error, :conditional_write_failed}, :outbox_unavailable},
+          {{:error, :internal}, :internal},
+          {{:ok, :unexpected}, :internal}
+        ] do
+      {service, _} = service(deliver: result)
+      assert Request.request(service, @email, true, true) == {:error, expected}
+      assert_received {operation, _} when operation in [:persist, :deliver]
+      assert operation == :persist
+      assert_received {:deliver, %{locale: nil}}
+      refute_received {:persist, _}
+      refute_received {:deliver, _}
+    end
   end
 
   test "locale allows only configured tags and ignores malformed or oversized request hints" do

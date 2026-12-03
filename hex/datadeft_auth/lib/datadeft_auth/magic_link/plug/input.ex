@@ -26,19 +26,28 @@ if Code.ensure_loaded?(Plug.Conn) do
 
     defp decode_request(conn, body) do
       with {:ok, fields} <- Shared.json_fields(body),
-           email = fields["email"],
-           terms = fields["terms_accepted"],
-           privacy = fields["privacy_accepted"],
-           locale = fields["locale"],
-           true <- is_binary(email) and is_boolean(terms) and is_boolean(privacy),
-           true <- is_nil(locale) or is_binary(locale),
-           true <-
-             map_size(fields) == 3 or (map_size(fields) == 4 and Map.has_key?(fields, "locale")) do
-        {:ok, {email, terms, privacy, locale}, conn}
+           {:ok, request} <- request_fields(fields) do
+        {:ok, request, conn}
       else
         _ -> {:error, :bad_request, conn}
       end
     end
+
+    defp request_fields(
+           %{"email" => email, "terms_accepted" => terms, "privacy_accepted" => privacy} = fields
+         )
+         when is_binary(email) and is_boolean(terms) and is_boolean(privacy) do
+      case Map.pop(fields, "locale") do
+        {locale, required}
+        when (is_nil(locale) or is_binary(locale)) and map_size(required) == 3 ->
+          {:ok, {email, terms, privacy, locale}}
+
+        _ ->
+          :error
+      end
+    end
+
+    defp request_fields(_), do: :error
 
     defp decode_confirmation(conn, body, type) do
       with {:ok, %{"confirmation" => nonce} = fields} <- confirmation_fields(body, type),

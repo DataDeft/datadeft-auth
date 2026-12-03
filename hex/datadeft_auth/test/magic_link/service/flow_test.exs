@@ -23,7 +23,15 @@ defmodule DatadeftAuth.MagicLink.Service.FlowTest do
 
     def find_magic_link_for_authentication(pid, selector) do
       send(self(), {:find, selector})
-      {:ok, Agent.get(pid, &Map.get(&1.rows, Lookup.storage_value(selector)))}
+
+      Agent.get(pid, fn state ->
+        key = Lookup.storage_value(selector)
+
+        case Map.fetch(Map.get(state, :read_errors, %{}), key) do
+          {:ok, error} -> error
+          :error -> {:ok, Map.get(state.rows, key)}
+        end
+      end)
     end
 
     def find_user_for_authentication(pid, _email) do
@@ -119,6 +127,20 @@ defmodule DatadeftAuth.MagicLink.Service.FlowTest do
     refute_received {:find, _}
   end
 
+  test "landing does not try the previous key after a current-key read error" do
+    {service, store, _row, token, _keys} = setup_flow(previous: true)
+    assert {:ok, current} = Lookup.selector(service.lookup_key, token)
+    lookup = Lookup.storage_value(current)
+
+    Agent.update(store, &Map.put(&1, :read_errors, %{lookup => {:error, :unavailable}}))
+
+    assert Flow.land(service, Token.value(token)) == {:error, :unavailable}
+    assert_received {:limit, _, 30, 600, @now}
+    assert_received {:find, ^current}
+    refute_received {:find, _}
+    refute_received {:commit, _}
+  end
+
   test "ambiguous writes replay identical command; confirmed user/session conflicts replan only affected fields" do
     {service, store, row, token, _keys} = setup_flow()
     {:ok, uid} = UserId.parse("usr-" <> String.duplicate("1", 32))
@@ -161,6 +183,27 @@ defmodule DatadeftAuth.MagicLink.Service.FlowTest do
     refute_received {:commit, _}
     assert Flow.temporary_state_action(:unavailable) == :preserve
     assert Flow.temporary_state_action(:magic_link_unavailable) == :clear
+  end
+
+  test "commit outages exhaust three attempts without rereading or replanning" do
+    {service, store, row, token, _keys} = setup_flow()
+    assert {:ok, landing} = Flow.land(service, Token.value(token))
+    flush_finds()
+    cookie = ConfirmCookie.cookie_value(landing.flow)
+    nonce = ConfirmCookie.confirmation(landing.flow)
+
+    Agent.update(store, &%{&1 | commits: List.duplicate({{:error, :unavailable}, %{}}, 3)})
+
+    assert Flow.confirm(service, cookie, nonce, nil) == {:error, :unavailable}
+    assert_received {:find, selector}
+    assert Lookup.matches?(selector, row.selector_lookup_hmac)
+    assert_received :find_user
+    assert_received {:commit, command}
+    assert_received {:commit, ^command}
+    assert_received {:commit, ^command}
+    refute_received {:commit, _}
+    refute_received {:find, _}
+    refute_received :find_user
   end
 
   test "expired, consumed, stale or unrecorded consent and limiter errors fail without writes" do
