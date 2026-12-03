@@ -26,7 +26,7 @@ defmodule DatadeftAuth.MagicLink.Service.FlowTest do
 
       Agent.get(pid, fn state ->
         key = Lookup.storage_value(selector)
-        state |> Map.get(:read_errors, %{}) |> Map.get(key, {:ok, Map.get(state.rows, key)})
+        Map.get(state.read_errors, key, {:ok, Map.get(state.rows, key)})
       end)
     end
 
@@ -128,7 +128,7 @@ defmodule DatadeftAuth.MagicLink.Service.FlowTest do
     assert {:ok, current} = Lookup.selector(service.lookup_key, token)
     lookup = Lookup.storage_value(current)
 
-    Agent.update(store, &Map.put(&1, :read_errors, %{lookup => {:error, :unavailable}}))
+    Agent.update(store, &%{&1 | read_errors: %{lookup => {:error, :unavailable}}})
 
     assert Flow.land(service, Token.value(token)) == {:error, :unavailable}
     assert_received {:limit, _, 30, 600, @now}
@@ -263,7 +263,9 @@ defmodule DatadeftAuth.MagicLink.Service.FlowTest do
     }
 
     {:ok, store} =
-      Agent.start_link(fn -> %{rows: %{Lookup.storage_value(selector) => row}, commits: []} end)
+      Agent.start_link(fn ->
+        %{rows: %{Lookup.storage_value(selector) => row}, commits: [], read_errors: %{}}
+      end)
 
     {:ok, confirm} =
       Keyring.new(:confirm, [{:active, "conf", :binary.copy(<<0x53>>, 32), 200, 500}])
@@ -292,7 +294,7 @@ defmodule DatadeftAuth.MagicLink.Service.FlowTest do
     {:ok, session} =
       Keyring.new(:session, [{:active, "sess", :binary.copy(<<0x77>>, 32), 200, 2_592_200}])
 
-    {:ok, store} = Agent.start_link(fn -> %{rows: %{}, commits: []} end)
+    {:ok, store} = Agent.start_link(fn -> %{rows: %{}, commits: [], read_errors: %{}} end)
     io = %{repository: {Store, store}, limiter: {Store, store}, clock: fn -> {:ok, @now} end}
 
     for opts <- [[:full], [{"enforce_country", true}]] do

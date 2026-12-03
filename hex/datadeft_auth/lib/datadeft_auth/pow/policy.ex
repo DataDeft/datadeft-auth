@@ -61,23 +61,9 @@ defmodule DatadeftAuth.PoW.Policy do
     )
   end
 
+  # Keyword.validate/2 also rejects unknown and repeated keys.
   defp options(opts) do
-    with true <- Keyword.keyword?(opts),
-         :ok <- reject_duplicate_options(opts) do
-      Keyword.validate(opts, @opts)
-    else
-      _ -> :error
-    end
-  end
-
-  defp reject_duplicate_options(opts) do
-    keys = Keyword.keys(opts)
-
-    if length(Enum.uniq(keys)) == length(keys) do
-      :ok
-    else
-      :error
-    end
+    if Keyword.keyword?(opts), do: Keyword.validate(opts, @opts), else: :error
   end
 
   defp integer_in?(value, range), do: is_integer(value) and value in range

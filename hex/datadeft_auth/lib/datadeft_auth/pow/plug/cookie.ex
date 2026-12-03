@@ -25,7 +25,7 @@ defmodule DatadeftAuth.PoW.Plug.Cookie do
          :nomatch <- :binary.match(path, ["?", "#", "%", "\\", ",", ";"]) do
       {:ok, path}
     else
-      _ -> {:error, :invalid_config}
+      _ -> :error
     end
   end
 
