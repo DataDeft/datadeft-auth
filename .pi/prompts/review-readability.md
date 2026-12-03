@@ -73,12 +73,15 @@ fallback behavior or expose secrets in diagnostics, test output, or reports.
 - Run the relevant project formatter, compilation, tests, and configured
   static checks. Review affected callers, edge cases, failure paths, and
   security invariants. Compare results with the baseline when available.
-- Add a characterization test when a coverage gap prevents you from establishing
-  equivalence. For each test added to pin behavior, confirm it passes against the
-  pre-refactor code. Temporarily break only the invariant it pins in an isolated
-  copy and confirm the intended assertion fails. Discard the temporary change
-  and confirm the test passes on the final code. Treat setup or compilation
-  failures as missing evidence.
+- For each rule a change moves, extracts, or renames, temporarily break only
+  that rule in an isolated copy, recompile from source (for example
+  `mix test --force`), and confirm a test that covers the rule fails. If none
+  fails, add a characterization test. If no input can expose the break, report
+  the check as unobservable or redundant instead of adding a test.
+- Confirm each characterization test passes against the pre-refactor code,
+  fails when the rule it pins is broken, and passes on the final code after the
+  temporary change is discarded. Treat setup or compilation failures as missing
+  evidence.
 - Finish when every retained change has a concrete readability benefit,
   behavior preservation is supported by the review and relevant checks, and
   the final diff is within scope. Leave changes with uncertain behavior
@@ -90,5 +93,6 @@ and callers, significant trade-offs and out-of-scope edits, and any unresolved
 behavior or security concerns. Report unrelated findings separately. List the
 checks actually run, their results, baseline failures, and verification gaps.
 For any characterization test added, report what made it fail and whether it
-passed on the final code. If the work lands as a PR, use the final report as the
+passed on the final code. List checks found unobservable or redundant. If the
+work lands as a PR, use the final report as the
 PR description and refresh it after adding commits.
