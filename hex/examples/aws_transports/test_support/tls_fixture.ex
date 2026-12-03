@@ -52,16 +52,18 @@ defmodule AwsTransports.TLSFixture do
     with {:ok, {:http_request, :POST, {:abs_path, path}, {1, 1}}} <- :ssl.recv(socket, 0, 3_000),
          {:ok, length} <- headers(socket, nil),
          :ok <- :ssl.setopts(socket, packet: :raw),
-         {:ok, "{}"} <- :ssl.recv(socket, length, 2_000) do
-      send(owner, {:received_post, path, id})
+         {:ok, body} <- :ssl.recv(socket, length, 2_000) do
+      send(owner, {:received_post, path, id, body})
 
       case response(path) do
         :close ->
           :ok
 
         reply ->
-          :ok = :ssl.send(socket, reply)
-          serve(socket, owner, id)
+          case :ssl.send(socket, reply) do
+            :ok -> serve(socket, owner, id)
+            {:error, :closed} -> :ok
+          end
       end
     else
       {:error, :closed} -> :ok
@@ -77,7 +79,7 @@ defmodule AwsTransports.TLSFixture do
       {:ok, {:http_header, _, _, _, _}} ->
         headers(socket, length)
 
-      {:ok, :http_eoh} when length == 2 ->
+      {:ok, :http_eoh} when is_integer(length) and length in 1..4096 ->
         {:ok, length}
 
       {:error, _} = error ->
@@ -95,5 +97,10 @@ defmodule AwsTransports.TLSFixture do
     "HTTP/1.1 307 Temporary Redirect\r\nLocation: /redirected\r\nContent-Length: 2\r\n\r\n{}"
   end
 
+  defp response("/at-cap"), do: padded_response(25 * 1024 * 1024)
+  defp response("/over-cap"), do: padded_response(25 * 1024 * 1024 + 1)
   defp response(_), do: "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}"
+
+  defp padded_response(size),
+    do: ["HTTP/1.1 200 OK\r\nContent-Length: #{size}\r\n\r\n", :binary.copy(" ", size - 2), "{}"]
 end

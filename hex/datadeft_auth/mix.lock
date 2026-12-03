@@ -1,4 +1,5 @@
 %{
+  "aws": {:hex, :aws, "1.0.16", "ed83aeb6467d6dde1fb132f36f3e56538e72288e3dac724088c7a8a5cc89fadd", [:mix], [{:aws_signature, "~> 0.3", [hex: :aws_signature, repo: "hexpm", optional: false]}, {:finch, "~> 0.22", [hex: :finch, repo: "hexpm", optional: true]}, {:hackney, "~> 4.5", [hex: :hackney, repo: "hexpm", optional: true]}, {:jason, "~> 1.2", [hex: :jason, repo: "hexpm", optional: false]}], "hexpm", "35d0272eeba6dc21e5ab2c6309bd50926ec01cafa7c8a86c4c9bcd903ebeddba"},
   "aws_signature": {:hex, :aws_signature, "0.4.3", "28a308f9d39fd8d197874b6b737e8cd50a41be4d4dd765f408ca0483b026c18d", [:rebar3], [], "hexpm", "7b4dc6fd48e583b61cef75b330c344e71c451ba70903d1506af1e38caf68bb0c"},
   "b3": {:hex, :b3, "0.2.1", "d7df0c091ce8d7d183a393a4c3184f2363bc52992016ce9a5e37833b13091752", [:mix], [], "hexpm", "c2f4c0245b7520cbb3e82c2ebcf489a0fa4b50be0780ebb4656cbafb13a4330c"},
   "bunt": {:hex, :bunt, "1.0.0", "081c2c665f086849e6d57900292b3a161727ab40431219529f13c4ddcf3e7a44", [:mix], [], "hexpm", "dc5f86aa08a5f6fa6b8096f0735c4e76d54ae5c9fa2c143e5a1fc7c1cd9bb6b5"},

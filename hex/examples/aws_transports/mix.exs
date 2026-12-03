@@ -9,7 +9,8 @@ defmodule AwsTransports.MixProject do
       deps: [
         {:datadeft_auth, path: "../../datadeft_auth"},
         {:aws_signature, "~> 0.4.3"},
-        {:finch, "~> 0.25.0"}
+        {:finch, "~> 0.25.0"},
+        {:aws, "== 1.0.16", only: :test, runtime: false}
       ]
     ]
   end

@@ -22,13 +22,13 @@ defmodule AwsTransports.TransportTest do
     first = assert_connection_and_no_replay(post, true)
 
     assert {:ok, 200, _, "{}"} = post.("/after-drop")
-    assert_received {:received_post, "/after-drop", reconnected}
+    assert_received {:received_post, "/after-drop", reconnected, "{}"}
     refute reconnected == first
 
     assert {:error, :unavailable} =
              Transport.finch_post(TestFinch, ip_url(port), @headers, "{}")
 
-    refute_received {:received_post, "/hostname-mismatch", _}
+    refute_received {:received_post, "/hostname-mismatch", _, _}
   end
 
   test "built-in httpc uses one connection per request and does not replay on supported OTP" do
@@ -39,7 +39,7 @@ defmodule AwsTransports.TransportTest do
       assert {:ok, _} = Transport.client(:httpc, "eu-central-1", AwsTransports.UnusedCredentials)
       assert_connection_and_no_replay(&HTTPS.post(url(port, &1), @headers, "{}"), false)
       assert {:error, :unavailable} = HTTPS.post(ip_url(port), @headers, "{}")
-      refute_received {:received_post, "/hostname-mismatch", _}
+      refute_received {:received_post, "/hostname-mismatch", _, _}
     else
       assert {:error, :invalid_config} =
                Transport.client(:httpc, "eu-central-1", AwsTransports.UnusedCredentials)
@@ -48,18 +48,18 @@ defmodule AwsTransports.TransportTest do
 
   defp assert_connection_and_no_replay(post, reused?) do
     assert {:ok, 200, _, "{}"} = post.("/one")
-    assert_received {:received_post, "/one", first}
+    assert_received {:received_post, "/one", first, "{}"}
     assert {:ok, 200, _, "{}"} = post.("/two")
-    assert_received {:received_post, "/two", second}
+    assert_received {:received_post, "/two", second, "{}"}
     assert first == second == reused?
 
     assert {:ok, 503, _, "{}"} = post.("/retry")
-    assert_received {:received_post, "/retry", _}
+    assert_received {:received_post, "/retry", _, "{}"}
     assert {:ok, 307, _, "{}"} = post.("/redirect")
-    assert_received {:received_post, "/redirect", _}
+    assert_received {:received_post, "/redirect", _, "{}"}
     assert {:error, :unavailable} = post.("/drop")
-    assert_received {:received_post, "/drop", _}
-    refute_receive {:received_post, _, _}, 1_100
+    assert_received {:received_post, "/drop", _, "{}"}
+    refute_receive {:received_post, _, _, _}, 1_100
     first
   end
 

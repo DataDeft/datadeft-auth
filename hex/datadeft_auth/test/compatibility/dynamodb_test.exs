@@ -57,7 +57,29 @@ defmodule DatadeftAuth.Compatibility.DynamoDBTest do
     on_exit(fn -> LocalDynamo.request(endpoint, "DeleteTable", %{"TableName" => table}) end)
 
     assert {:ok, key} = StorageKey.new(:binary.copy(<<0x11>>, 32))
-    assert {:ok, client} = LocalDynamo.signed(endpoint, AwsCredentials.start())
+
+    assert {:ok, {adapter, client_state} = client} =
+             LocalDynamo.signed(endpoint, AwsCredentials.start())
+
+    actions =
+      for {suffix, condition} <- [
+            {"pass", "attribute_not_exists(pk)"},
+            {"fail", "attribute_exists(pk)"}
+          ] do
+        %{
+          "ConditionCheck" => %{
+            "TableName" => table,
+            "Key" => %{"pk" => %{"S" => "cancellation"}, "sk" => %{"S" => suffix}},
+            "ConditionExpression" => condition
+          }
+        }
+      end
+
+    assert adapter.request(client_state, "TransactWriteItems", %{
+             "ClientRequestToken" => AuthenticationAttemptId.value(attempt_id()),
+             "TransactItems" => actions
+           }) == {:error, {:transaction_canceled, ["None", "ConditionalCheckFailed"]}}
+
     assert {:ok, store} = DynamoDB.new(table, key, client)
 
     assert DynamoDB.check_lifetime_limit(store, "pow:compatibility:sequential", 3, 200, 100) ==
@@ -305,7 +327,8 @@ defmodule DatadeftAuth.Compatibility.DynamoDBTest do
 
     on_exit(fn -> LocalDynamo.request(endpoint, "DeleteTable", %{"TableName" => table}) end)
     {:ok, key} = StorageKey.new(:binary.copy(<<0x11>>, 32))
-    {:ok, store} = DynamoDB.new(table, key, {LocalDynamo, endpoint})
+    assert {:ok, client} = LocalDynamo.signed(endpoint, AwsCredentials.start())
+    {:ok, store} = DynamoDB.new(table, key, client)
     {:ok, lookup_key} = LookupKey.new(:binary.copy(<<0x42>>, 32))
     first = challenge("ab", "cd", "atomic@example.test", lookup_key)
 

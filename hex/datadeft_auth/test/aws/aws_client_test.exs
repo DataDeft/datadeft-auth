@@ -3,7 +3,9 @@ defmodule DatadeftAuth.AWS.ClientTest do
 
   alias DatadeftAuth.AWS.{Client, Credentials, HTTPS}
   alias DatadeftAuth.AWS.DynamoDB.SignedClient
-  alias DatadeftAuth.Test.AwsCredentials
+  alias DatadeftAuth.Test.{AwsCredentials, AwsSdkDynamo}
+
+  @implementations [SignedClient, AwsSdkDynamo]
 
   @date ~U[2026-07-09 12:00:00Z]
   @id "SyntheticAccessKey"
@@ -67,14 +69,18 @@ defmodule DatadeftAuth.AWS.ClientTest do
       end
 
       {:ok, client} = client(ctx.credentials, transport)
-      assert SignedClient.request(client, "TransactWriteItems", %{}) == expected
-      assert_received :posted
-      refute_received :posted
+
+      for mod <- @implementations do
+        assert mod.request(client, "TransactWriteItems", %{}) == expected, inspect(mod)
+        assert_received :posted
+        refute_received :posted
+      end
     end
   end
 
   test "an expired-token rejection refreshes once and resends once with new credentials" do
-    for {rejection, headers} <- [
+    for mod <- @implementations,
+        {rejection, headers} <- [
           {~s({"__type":"com.amazonaws.dynamodb.v20120810#ExpiredTokenException"}), []},
           {"not json", [{"x-amzn-errortype", "ExpiredTokenException:http://internal"}]}
         ] do
@@ -82,7 +88,7 @@ defmodule DatadeftAuth.AWS.ClientTest do
       Process.put(:responses, [{400, headers, rejection}, {200, [], ~s({"Item":{}})}])
       {:ok, client} = client(source, &scripted/3)
 
-      assert {:ok, %{"Item" => %{}}} = SignedClient.request(client, "GetItem", %{})
+      assert {:ok, %{"Item" => %{}}} = mod.request(client, "GetItem", %{})
       assert_received {:sent, first}
       assert_received {:sent, second}
       refute_received {:sent, _}
@@ -91,21 +97,46 @@ defmodule DatadeftAuth.AWS.ClientTest do
     end
   end
 
-  test "a second expired-token rejection, or unchanged credentials, is not retried again" do
-    expired = ~s({"__type":"ExpiredTokenException"})
-    Process.put(:responses, [{400, [], expired}, {400, [], expired}, {200, [], "{}"}])
-    {:ok, client} = client(rotating_source(), &scripted/3)
-    assert {:error, :unavailable} = SignedClient.request(client, "GetItem", %{})
-    assert_received {:sent, _}
-    assert_received {:sent, _}
-    refute_received {:sent, _}
+  test "an explicit expiry retry sends the identical transaction and request token" do
+    input = %{
+      "ClientRequestToken" => "aid-00000000000000000000000000000000",
+      "TransactItems" => [%{"Delete" => %{"TableName" => "synthetic"}}]
+    }
 
-    # The source keeps answering with the same credentials: no resend at all.
-    Process.put(:responses, [{400, [], expired}, {200, [], "{}"}])
-    {:ok, client} = client(AwsCredentials.start(), &scripted/3)
-    assert {:error, :unavailable} = SignedClient.request(client, "GetItem", %{})
-    assert_received {:sent, _}
-    refute_received {:sent, _}
+    for mod <- @implementations do
+      Process.put(:responses, [{400, [], ~s({"__type":"ExpiredTokenException"})}, {200, [], "{}"}])
+
+      transport = fn url, headers, body ->
+        send(self(), {:transaction, body})
+        scripted(url, headers, body)
+      end
+
+      {:ok, client} = client(rotating_source(), transport)
+      assert mod.request(client, "TransactWriteItems", input) == {:ok, %{}}
+      assert_received {:transaction, first}
+      assert Jason.decode!(first) == input
+      assert_received {:transaction, ^first}
+      refute_received {:transaction, _}
+    end
+  end
+
+  test "a second expired-token rejection, or unchanged credentials, is not retried again" do
+    for mod <- @implementations do
+      expired = ~s({"__type":"ExpiredTokenException"})
+      Process.put(:responses, [{400, [], expired}, {400, [], expired}, {200, [], "{}"}])
+      {:ok, client} = client(rotating_source(), &scripted/3)
+      assert {:error, :unavailable} = mod.request(client, "GetItem", %{})
+      assert_received {:sent, _}
+      assert_received {:sent, _}
+      refute_received {:sent, _}
+
+      # The source keeps answering with the same credentials: no resend at all.
+      Process.put(:responses, [{400, [], expired}, {200, [], "{}"}])
+      {:ok, client} = client(AwsCredentials.start(), &scripted/3)
+      assert {:error, :unavailable} = mod.request(client, "GetItem", %{})
+      assert_received {:sent, _}
+      refute_received {:sent, _}
+    end
   end
 
   test "default HTTPS refuses OTP releases whose HTTP client cannot disable POST replay", ctx do

@@ -17,6 +17,7 @@ defmodule DatadeftAuth.MixProject do
         {:jason, "~> 1.4"},
         {:jose, "== 1.11.13"},
         {:aws_signature, "~> 0.4.3", optional: true},
+        {:aws, "== 1.0.16", only: :test, runtime: false},
         {:plug, "~> 1.20 and >= 1.20.4", optional: true},
         {:credo, "~> 1.7", only: [:dev, :test], runtime: false}
       ],
