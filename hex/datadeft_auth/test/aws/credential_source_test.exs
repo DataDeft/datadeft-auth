@@ -499,11 +499,18 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
           session_profile() |> String.replace("[profile dev]\n", "[profile dev]\n#{line}\n")
         )
 
-        assert {:error, :unsupported_profile} = SSOProfile.resolve(dir, "dev"), line
-
-        assert {:error, :invalid_config} = start_sso_link(dir),
-               line
+        # `==`, not a match: a failed match raises before the message is shown.
+        assert SSOProfile.resolve(dir, "dev") == {:error, :unsupported_profile}, line
+        assert start_sso_link(dir) == {:error, :invalid_config}, line
       end
+
+      # Refused before any SSO setting is read.
+      config(
+        dir,
+        "[profile dev]\naws_access_key_id = AKIAEXAMPLE\naws_secret_access_key = secret\n"
+      )
+
+      assert SSOProfile.resolve(dir, "dev") == {:error, :unsupported_profile}
     end
 
     test "reads real-world config syntax and rejects inconsistent settings", %{tmp_dir: dir} do
