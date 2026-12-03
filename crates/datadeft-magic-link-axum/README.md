@@ -5,7 +5,7 @@ Axum HTTP integration for
 
 ```toml
 [dependencies]
-datadeft-magic-link-axum = "0.7"
+datadeft-magic-link-axum = "0.8.0"
 ```
 
 Bounded request decoding, scanner-safe landing and confirmation handlers,

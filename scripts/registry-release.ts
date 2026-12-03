@@ -54,19 +54,12 @@ async function check(): Promise<string> {
   );
   const pkg = await Bun.file("packages/dd-protect-client/package.json").json();
   requireCondition(pkg.version === version, "Rust and npm versions must match");
-  const elixir = await Bun.file("packages/datadeft-auth-elixir/mix.exs").text();
+  const elixir = await Bun.file("hex/datadeft_auth/mix.exs").text();
   // Match the release-please marker semantically, not its exact byte layout.
   const elixirVersion = elixir.match(
     /x-release-please-start-version[\s\S]*?@version "([^"]+)"[\s\S]*?x-release-please-end/,
   )?.[1];
   requireCondition(elixirVersion === version, "Rust and Elixir versions must match");
-  const port = TOML.parse(
-    await Bun.file("packages/datadeft-auth-elixir/native/datadeft_auth_port/Cargo.toml").text(),
-  ) as CrateManifest;
-  requireCondition(
-    port.package.publish === false && port.package.version.workspace,
-    "Port executable must remain unpublished and inherit the release version",
-  );
   const bunLock = await Bun.file("bun.lock").json();
   requireCondition(
     bunLock.workspaces["packages/dd-protect-client"].version === version,
@@ -89,7 +82,7 @@ async function check(): Promise<string> {
     requireCondition(!pkg.scripts?.[script], `Unexpected npm lifecycle hook: ${script}`);
   }
   const lock = TOML.parse(await Bun.file("Cargo.lock").text()) as CargoLock;
-  for (const name of [...crates, "axum-magic-link", "datadeft-auth-port"]) {
+  for (const name of [...crates, "axum-magic-link"]) {
     requireCondition(
       lock.package.some((p) => p.name === name && !p.source && p.version === version),
       `${name}: stale Cargo.lock version`,
@@ -141,11 +134,23 @@ async function check(): Promise<string> {
 }
 
 const command = process.argv[2];
-requireCondition(["check", "dry-run", "publish"].includes(command ?? ""), "Use check, dry-run, or publish");
+requireCondition(
+  ["check", "dry-run", "publish", "publish-hex"].includes(command ?? ""),
+  "Use check, dry-run, publish, or publish-hex",
+);
 const version = await check();
-if (command === "publish") {
+if (command === "publish" || command === "publish-hex") {
   const git = (...args: string[]) => Bun.spawnSync(["git", ...args]);
   requireCondition(git("status", "--porcelain").stdout.toString() === "", "Publish from a clean checkout");
+  if (command === "publish-hex") {
+    // Hex packs every file its globs match, so ignored files there would ship
+    // too. These are the globbed entries of `files` in hex/datadeft_auth/mix.exs.
+    const hexFiles = [":(glob)hex/datadeft_auth/lib/**", ":(glob)hex/datadeft_auth/*.md"];
+    requireCondition(
+      git("ls-files", "--others", "--", ...hexFiles).stdout.toString() === "",
+      "Remove untracked or ignored files from the Hex package paths",
+    );
+  }
   requireCondition(
     git("describe", "--tags", "--exact-match").stdout.toString().trim() === `v${version}`,
     "Release tag must match every package version",
@@ -155,7 +160,17 @@ if (command === "publish") {
     "Release tag must point at reviewed origin/main history",
   );
 }
-if (command !== "check") {
+if (command === "publish-hex") {
+  // `package` skips docs (no ex_doc). Hex lists the files, then asks for
+  // confirmation and the 2FA code; never pass --yes or --replace.
+  const hex = Bun.spawn(["mix", "hex.publish", "package"], {
+    cwd: "hex/datadeft_auth",
+    stdin: "inherit",
+    stdout: "inherit",
+    stderr: "inherit",
+  });
+  requireCondition((await hex.exited) === 0, "Hex publish failed");
+} else if (command !== "check") {
   const failed: string[] = [];
   for (const name of crates) {
     console.log(`\n${command}: ${name}@${version}`);

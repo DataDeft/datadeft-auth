@@ -6,15 +6,16 @@ use axum::extract::{Request, State};
 use axum::http::StatusCode;
 use axum::http::header::SET_COOKIE;
 use axum::response::{IntoResponse, Response};
-use datadeft_magic_link_aws::FakeDynamoDbAuthStore;
 use datadeft_magic_link_axum::{APPLICATION_JSON, MagicLinkHttpError, guarded_body};
 use datadeft_magic_link_service::{RateLimitDecision, RateLimitKey, RateLimiter};
 use datadeft_pow_axum::{
     PowFlowError, PowSolutionRequest, ProofBudget, ProofBudgetDecision, ProofBudgetUnavailable,
     mint_pow_challenge, proof_budget_key, verify_pow_solution,
 };
+use datadeft_pow_core::PowSecret;
 use rand_core::{OsRng, RngCore};
 
+use super::AuthStore;
 use super::state::AppState;
 use super::util::current_unix_millis;
 
@@ -46,16 +47,29 @@ pub(super) async fn pow_validate(State(state): State<AppState>, request: Request
     let Ok(now) = current_unix_millis() else {
         return PowFlowError::Internal.into_response();
     };
-    match verify_pow_solution(
-        &state.pow_secret,
-        state.pow_policy,
-        &solution,
-        &state.pow_proof_keyring,
-        &state.pow_cookie,
-        &mut OsRng,
-        now,
-        |_| None,
-    ) {
+    let verify = |secret: &PowSecret| {
+        verify_pow_solution(
+            secret,
+            state.pow_policy,
+            &solution,
+            &state.pow_proof_keyring,
+            &state.pow_cookie,
+            &mut OsRng,
+            now,
+            |_| None,
+        )
+    };
+    // During a rotation, challenges minted just before the roll carry the
+    // previous secret (docs/integration.md). Try it only after the active one.
+    // `PowFlowError` does not say why a solution was rejected, so any
+    // rejection tries the previous secret. That costs one HMAC: the tag is
+    // checked before freshness and work, and only a tag valid under the
+    // previous secret can pass.
+    let admission = match (verify(&state.pow_secret), &state.previous_pow_secret) {
+        (Err(PowFlowError::Rejected), Some(previous)) => verify(previous),
+        (admission, _) => admission,
+    };
+    match admission {
         Ok(admission) => {
             (StatusCode::NO_CONTENT, [(SET_COOKIE, admission.set_cookie)]).into_response()
         }
@@ -66,7 +80,7 @@ pub(super) async fn pow_validate(State(state): State<AppState>, request: Request
 /// The per-solve budget over the shared limiter's lifetime counter
 /// (docs/integration.md, "Per-solve budget"). With DynamoDB, the same few
 /// lines run over `DynamoDbAuthStore`.
-pub(super) struct SharedProofBudget<'a>(pub(super) &'a FakeDynamoDbAuthStore);
+pub(super) struct SharedProofBudget<'a>(pub(super) &'a AuthStore);
 
 impl ProofBudget for SharedProofBudget<'_> {
     async fn spend(

@@ -33,7 +33,7 @@ pub(super) async fn request_magic_link(
         &state.pow_cookie,
         state.pow_policy,
         state.proof_budget,
-        &SharedProofBudget(&state.auth),
+        &SharedProofBudget(state.auth.as_ref()),
         now_unix,
     )
     .await
@@ -60,8 +60,8 @@ async fn request_magic_link_inner(
 
     let mut rng = OsRng;
     let mut service = MagicLinkRequestService {
-        magic_links: &state.auth,
-        limiter: &state.auth,
+        magic_links: state.auth.as_ref(),
+        limiter: state.auth.as_ref(),
         outbox: &state.outbox,
         clock: &LocalClock,
         rng: &mut rng,

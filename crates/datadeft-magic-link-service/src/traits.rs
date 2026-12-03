@@ -109,6 +109,10 @@ pub trait SessionRepository {
         now_unix: u64,
     ) -> impl Future<Output = Result<Option<SessionRecord>, DependencyError>> + Send;
 
+    /// Mark a live session revoked at `revoked_at_unix`.
+    ///
+    /// Return [`DependencyError::ConditionalWriteFailed`] when the session is
+    /// missing or already revoked; the service treats that as already ended.
     fn revoke_session(
         &self,
         session_id: &SessionId,

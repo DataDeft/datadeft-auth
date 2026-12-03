@@ -10,7 +10,8 @@ replace crypto review, live tests, or deployment controls.
 
 `mise.toml` pins one formal tool: the Rust `tla` checker (`tla-checker` 0.3.9
 from crates.io, the `tla` binary). The TLA+ models live in
-[../spec/tla](../spec/tla).
+[../spec/tla](../spec/tla); its [README](../spec/tla/README.md) describes each
+model and how to run it.
 
 Cargo Fuzz runs the fuzz targets. It is not pinned in `mise.toml`. See
 [Fuzzing and bounded checks](#fuzzing-and-bounded-checks).
@@ -55,7 +56,10 @@ targets it. An untargeted one fails `spec-mutants`.
 
 The `model_*_tests` in `datadeft-magic-link-aws` link the models to the code.
 They drive the real services and the fake store through random operation
-sequences and check the same invariants.
+sequences and check the same invariants. The Elixir package shares the storage
+contract: `mise run dynamodb-compatibility-test` runs mixed Rust/Elixir
+consume races, account lookup and shared PoW budgets against one DynamoDB
+Local table.
 
 The Session configs check the shipped re-enable cutoff. Since 0.5.0 the cutoff
 is inclusive (`WatermarkStrict = FALSE`, CeleraTax #12). Validation accepts a
@@ -103,13 +107,6 @@ safe only because enable revokes first.
   would be a new guard on the accept transition. It needs a model extension
   before it ships.
 
-## Model sketches
-
-[../spec/tla/README.md](../spec/tla/README.md) describes each model and how to
-run it. The [claims table](#claims-to-model) maps each invariant to its model.
-The `effective_difficulty` rule is in
-[onboarding.md](onboarding.md#pow-decisions).
-
 ## Deterministic simulation tests
 
 Done: the `model_*_tests` in
@@ -137,7 +134,7 @@ These items remain:
 
 ## Fuzzing and bounded checks
 
-`fuzz/` has 11 cargo-fuzz targets for the untrusted-input parsers.
+`fuzz/` has 14 cargo-fuzz targets for the untrusted-input parsers.
 `mise run fuzz` runs each for 60 s with `-max_len=10000`. It needs nightly Rust
 and `cargo install cargo-fuzz`. It is not part of `mise run verify`.
 
@@ -147,12 +144,15 @@ Fuzz targets in `fuzz/fuzz_targets`:
 | --- | --- |
 | `base62_decode` | Base62 decode and re-encode round trip |
 | `bound_cookie_parse` | Bound cookie and cookie wrapper parse |
+| `bound_cookie_roundtrip` | Bound cookie mint and verify round trip |
 | `branca_decode` | Branca decode |
 | `confirm_cookie` | Magic-link confirm cookie verify |
+| `confirm_cookie_roundtrip` | Confirm cookie mint and verify round trip |
 | `cookie_header` | `Cookie` header value selection |
 | `magic_link_token` | Magic-link token grammar |
 | `normalized_email` | `NormalizedEmail` normalize and validate |
 | `pow_proof_cookie` | PoW proof cookie verify |
+| `pow_proof_roundtrip` | PoW proof cookie mint and verify round trip |
 | `pow_solution` | PoW solution verify |
 | `request_json` | Axum magic-link request JSON parse |
 | `session_body` | Session cookie body encode and decode |

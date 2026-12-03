@@ -1,0 +1,12 @@
+/_build/
+/deps/
+/cover/
+/doc/
+/*.ez
+/*.tar
+/erl_crash.dump
+# Build output of the Rustler bridge removed before 0.8; the package has no
+# native code, so never commit a NIF from here.
+/priv/native/
+# ExUnit @tag :tmp_dir output.
+/tmp/

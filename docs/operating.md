@@ -32,29 +32,41 @@ mise run audit
 mise run verify
 ```
 
-`verify` runs fmt-check, clippy, test, test-default-features, docs, audit,
-token-core-guard, ts-verify, elixir-verify, spec, spec-mutants, release-check, and
-workflow-check. The Elixir gate requires an installed Elixir >= 1.16 / OTP >= 26
-and Rust toolchain; CI provisions the tested runtime pairs. See
-[`packages/datadeft-auth-elixir`](../packages/datadeft-auth-elixir/README.md).
+`verify` is the one gate; `mise.toml` lists its parts:
 
-`ts-verify` checks every TypeScript and JavaScript file against Prettier,
-type-checks and lints the workspace `scripts/`, then runs the npm package gate.
-`mise run ts-fmt` applies the formatting.
+- Rust: fmt-check, clippy, test, test-default-features, docs, audit
+  (cargo-deny) and token-core-guard.
+- TypeScript: `ts-verify` checks formatting with Prettier, type-checks and
+  lints `scripts/`, then runs the npm package gate. `ts-fmt` applies the
+  formatting.
+- Elixir: `elixir-verify` (the package), `bandit-verify` and
+  `aws-transports-verify` (the example consumers), and `compatibility-test`
+  (shared storage-HMAC and email vectors asserted by Rust and Elixir). It
+  needs Elixir >= 1.16 and OTP >= 26.
+- Formal models: `spec` and `spec-mutants`.
+- Release: `release-check` and `workflow-check`.
 
-Other tasks:
+Rust is needed for the mixed-language checks, not for Elixir package builds.
+CI verifies the Hex archive on Linux BEAM images without a Rust toolchain
+(`elixir-image-verify`). See [`hex/datadeft_auth`](../hex/datadeft_auth/README.md).
 
-| Task | What it does | In `verify` |
+Tasks outside `verify`:
+
+| Task | What it does | In CI |
 | --- | --- | --- |
-| `spec`, `spec-mutants` | Check the TLA+ models and prove each invariant can fail. | Yes |
-| `fuzz` | Fuzz every untrusted-input parser for 60 s each. It needs nightly Rust and `cargo install cargo-fuzz`. | No |
-| `dynamodb-local-test` | Run integration tests against DynamoDB Local. It needs Docker. | No |
+| `dynamodb-local-test` | Rust integration tests against DynamoDB Local. Needs Docker. | Yes |
+| `dynamodb-compatibility-test` | Mixed Rust/Elixir account lookup and shared counter/race tests. Needs Docker. | Yes |
+| `browser-compatibility-test` | Cross-server Chromium sign-in, rotation and logout on DynamoDB Local. Needs Docker. | No; run it on each release candidate |
+| `hex-source-smoke` | Builds the Hex archive and a clean Mix release from it. | No |
+| `aws-acceptance` | Maintainer-only live AWS key-rotation smoke. | No |
+| `fuzz` | Fuzzes every untrusted-input parser for 60 s each. Needs nightly Rust and `cargo install cargo-fuzz`. | No |
 
 ## Agent ownership
 
 [AGENTS.md](../AGENTS.md) defines the multi-agent model. Only one writer
-changes a crate at a time. All work goes to `main`. Do not use feature
-branches or worktrees.
+changes a crate at a time. The default is work on `main`, without feature
+branches or worktrees; a long-running branch needs owner approval. Preserve
+unrelated staged and working-tree changes.
 
 | Lane | Owns | Output |
 | --- | --- | --- |
@@ -67,7 +79,7 @@ branches or worktrees.
 | Axum adapter | `crates/datadeft-magic-link-axum` | HTTP integration |
 | AWS adapter | `crates/datadeft-magic-link-aws` | DynamoDB and SES adapters |
 | Browser client | `@datadeft/protect-client` (`packages/dd-protect-client`) | Browser PoW client |
-| Elixir bindings | `packages/datadeft-auth-elixir` (including unpublished Rust executable) | Separate-process transport; auth integration in progress |
+| Elixir implementation | `hex/` | Native Elixir package, tests and examples |
 | Example | `examples/axum-magic-link` | Integration proof |
 
 ## Work packet

@@ -25,6 +25,8 @@ jobs:
       # fetch and run sh.rustup.rs unverified. Fail instead.
       - run: command -v rustup
       - uses: jdx/mise-action@2d8d4cafcbd33be2ea37d2b6f5ad595363d1f1ca # v5.1.1
+        with:
+          version: 2026.11.16
       - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1
         with:
           otp-version: '26.2'
@@ -35,3 +37,4 @@ jobs:
           git merge-base --is-ancestor HEAD origin/main
       - run: mise run verify
       - run: mise run package-crates
+      - run: mise run elixir-image-verify elixir:1.16.3-otp-26

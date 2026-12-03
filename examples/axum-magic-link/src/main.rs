@@ -8,9 +8,11 @@
 //! `/dev/latest-magic-link` helper instead of sending email.
 
 mod dev;
+mod local;
 mod magic_link;
 mod pow;
 mod redirect_mode;
+mod routes;
 mod session;
 mod state;
 mod util;
@@ -18,19 +20,21 @@ mod util;
 use std::error::Error;
 use std::net::SocketAddr;
 
-use axum::Router;
-use axum::routing::{get, post};
+use datadeft_magic_link_aws::FakeDynamoDbAuthStore;
 
-use self::dev::*;
-use self::magic_link::*;
-use self::pow::*;
-use self::redirect_mode::*;
-use self::session::*;
-use self::state::*;
+use self::local::build_state;
+use self::routes::app;
+
+#[cfg(test)]
+use self::{
+    session::logout,
+    state::{AppState, LocalClock},
+};
+
+type AuthStore = FakeDynamoDbAuthStore;
 
 const LOCAL_ORIGIN: &str = "http://127.0.0.1:3000";
 const LISTEN_ADDR: &str = "127.0.0.1:3000";
-const POW_DIFFICULTY: u8 = 3;
 
 #[tokio::main]
 async fn main() -> AppResult<()> {
@@ -41,27 +45,6 @@ async fn main() -> AppResult<()> {
     tracing::info!("local example listening on {LOCAL_ORIGIN}");
     axum::serve(listener, app).await?;
     Ok(())
-}
-
-/// The example's routes.
-fn app(state: AppState) -> Router {
-    Router::new()
-        .route("/dev", get(index))
-        .route("/auth/pow/create", post(pow_create))
-        .route("/auth/pow/validate", post(pow_validate))
-        .route("/auth/magic-link/request", post(request_magic_link))
-        .route("/auth/magic-link/landing", get(landing_route))
-        .route("/auth/magic-link/consume", post(confirm_route))
-        // Redirect landing mode, for static UIs.
-        .route("/auth/magic-link/open", get(redirect_landing_route))
-        .route("/auth/magic-link/flow-state", get(flow_state_route))
-        .route("/auth/magic-link/confirm", get(confirm_page))
-        .route("/auth/magic-link/confirm.js", get(confirm_page_script))
-        .route("/auth/magic-link/complete", get(auth_complete))
-        .route("/dev/me", get(me))
-        .route("/auth/logout", post(logout))
-        .route("/dev/latest-magic-link", get(dev_latest_magic_link))
-        .with_state(state)
 }
 
 type AppResult<T> = Result<T, Box<dyn Error + Send + Sync>>;

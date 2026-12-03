@@ -1,5 +1,9 @@
 # Security rules
 
+These rules apply to the Rust crates and the Elixir package alike. Where a
+rule names Rust `Debug`, Elixir redacts through `Inspect`. BEAM cannot zeroize
+secrets, so the Elixir package makes no zeroization claim.
+
 ## Security model
 
 Source code secrecy is not a boundary. Secrets, keys, peppers and runtime
@@ -440,6 +444,10 @@ Enumeration-resistant flows need bounded dummy work:
 ## Configuration
 
 - Production secrets come from the consuming application.
+- AWS credentials are temporary role credentials: the ECS task role or EC2
+  instance profile in production, an SSO profile for maintainers. Never
+  configure static access keys. The Elixir client accepts only these sources
+  ([AWS-CREDENTIALS.md](../hex/datadeft_auth/AWS-CREDENTIALS.md)).
 - Make cookie names, TTLs, peppers and keys configurable.
 - Use fake development values only in examples.
 - Never assume production defaults silently.
@@ -649,6 +657,10 @@ from CSRF.
 The default session model supports server-side invalidation.
 
 - On logout, revoke server-side session state before you clear the cookie.
+- Revocation is idempotent. When the repository reports the session as
+  already revoked or missing (`ConditionalWriteFailed`), `revoke_session`
+  succeeds, so a logout that loses a race to another logout or an admin
+  revoke still clears its cookie.
 - `validate_session_for_logout` ignores the presented cookie's idle deadline
   as well as the country lock. An idle-expired copy can still identify a live
   session whose other copies have been refreshed. Cookie integrity, key windows,

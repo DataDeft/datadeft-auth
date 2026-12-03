@@ -3,9 +3,7 @@
 use datadeft_auth_token_core::cookie::mint_bound_cookie;
 use datadeft_auth_token_core::keyring::KeyRing;
 use datadeft_magic_link_core::confirm_cookie::VerifiedMagicLinkConfirm;
-use datadeft_magic_link_core::{
-    LookupHmac, LookupHmacKey, VerifierHash, confirm_account_binding, email_lookup_hmac,
-};
+use datadeft_magic_link_core::{LookupHmac, LookupHmacKey, VerifierHash};
 use rand_core::{CryptoRng, RngCore};
 use zeroize::Zeroizing;
 
@@ -19,12 +17,14 @@ use crate::types::{
     MagicLinkAuthenticationUser, SessionCookie, SessionId, UserId, UserRecord, validate_country,
 };
 
-use super::flow::{compare_candidate_verifier, validate_scanner_candidate_state};
+use super::flow::{
+    compare_candidate_verifier, validate_scanner_candidate_state, verify_account_binding,
+};
 use super::*;
 
 async fn load_scanner_authentication_state<Authentication: MagicLinkAuthenticationRepository>(
     authentication: &Authentication,
-    lookup_hmac_key: &LookupHmacKey,
+    lookup_keys: (&LookupHmacKey, Option<&LookupHmacKey>),
     config: &MagicLinkServiceConfig,
     selector_lookup: &LookupHmac,
     presented_verifier_hash: &VerifierHash,
@@ -36,13 +36,7 @@ async fn load_scanner_authentication_state<Authentication: MagicLinkAuthenticati
         .await
         .map_err(map_dependency_error)?;
     let candidate = compare_candidate_verifier(candidate, presented_verifier_hash)?;
-    let email_lookup = email_lookup_hmac(lookup_hmac_key, &candidate.email)
-        .map_err(|_| MagicLinkServiceError::Internal)?;
-    let candidate_account =
-        confirm_account_binding(&email_lookup).map_err(|_| MagicLinkServiceError::Internal)?;
-    if !expected_account.matches_constant_time(&candidate_account) {
-        return Err(MagicLinkServiceError::MagicLinkUnavailable);
-    }
+    verify_account_binding(lookup_keys, &candidate.email, expected_account)?;
     validate_scanner_candidate_state(config, &candidate, now_unix)?;
     let user = authentication
         .find_user_for_authentication(&candidate.email)
@@ -56,7 +50,7 @@ pub(super) async fn authenticate_scanner_flow<Authentication, Rng>(
     authentication: &Authentication,
     session_keyring: &KeyRing<SessionCookie>,
     rng: &mut Rng,
-    lookup_hmac_key: &LookupHmacKey,
+    lookup_keys: (&LookupHmacKey, Option<&LookupHmacKey>),
     config: &MagicLinkServiceConfig,
     selector_lookup: &LookupHmac,
     presented_verifier_hash: &VerifierHash,
@@ -70,7 +64,7 @@ where
 {
     let (candidate, user) = load_scanner_authentication_state(
         authentication,
-        lookup_hmac_key,
+        lookup_keys,
         config,
         selector_lookup,
         presented_verifier_hash,
@@ -120,7 +114,7 @@ where
                 replans += 1;
                 let (candidate, user) = load_scanner_authentication_state(
                     authentication,
-                    lookup_hmac_key,
+                    lookup_keys,
                     config,
                     selector_lookup,
                     presented_verifier_hash,

@@ -7,14 +7,12 @@ use axum::http::header::ORIGIN;
 use datadeft_magic_link_service::DependencyError;
 use datadeft_pow_core::UnixMillis;
 
-use super::*;
-
-pub(super) fn is_same_origin_post(headers: &HeaderMap) -> bool {
+pub(super) fn is_same_origin_post(headers: &HeaderMap, expected: &str) -> bool {
     let mut origins = headers.get_all(ORIGIN).iter();
     let Some(origin) = origins.next() else {
         return false;
     };
-    origins.next().is_none() && origin.as_bytes() == LOCAL_ORIGIN.as_bytes()
+    origins.next().is_none() && origin.as_bytes() == expected.as_bytes()
 }
 
 pub(super) fn current_unix() -> Result<u64, DependencyError> {

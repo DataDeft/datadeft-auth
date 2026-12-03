@@ -1,6 +1,7 @@
 //! End to end through the real router: PoW, link request, scanner-safe
 //! landing, same-origin confirmation, and an authenticated page.
 
+use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::header::{CONTENT_TYPE, COOKIE, LOCATION, ORIGIN, SET_COOKIE};
 use axum::http::{Request, Response, StatusCode};
@@ -253,8 +254,8 @@ async fn redirect_mode_end_to_end_through_the_router() {
     let state = build_state().expect("state");
     let mut rng = OsRng;
     MagicLinkRequestService {
-        magic_links: &state.auth,
-        limiter: &state.auth,
+        magic_links: state.auth.as_ref(),
+        limiter: state.auth.as_ref(),
         outbox: &state.outbox,
         clock: &LocalClock,
         rng: &mut rng,

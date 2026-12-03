@@ -604,14 +604,10 @@ async fn apply(h: &mut Harness, m: &mut Model, op: &Op) {
                 return;
             };
             let result = h.logout(&m.sessions[index].id.clone()).await;
-            if m.sessions[index].revoked_at.is_some() {
-                assert_eq!(
-                    result,
-                    Err(MagicLinkServiceError::Unavailable),
-                    "second logout"
-                );
-            } else {
-                assert_eq!(result, Ok(()), "logout");
+            // Revocation is idempotent: a second logout also succeeds and
+            // keeps the first revocation time.
+            assert_eq!(result, Ok(()), "logout");
+            if m.sessions[index].revoked_at.is_none() {
                 m.sessions[index].revoked_at = Some(m.now);
             }
         }
