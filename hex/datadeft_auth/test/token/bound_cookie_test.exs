@@ -54,6 +54,25 @@ defmodule DatadeftAuth.Token.BoundCookieTest do
              BoundCookie.mint("body", ring(), @now - 61, @now - 61, @now)
   end
 
+  test "open checks time bounds before parsing even a malformed wrapper" do
+    ring = ring()
+
+    for {now, ages, skew} <- [
+          {-1, {60, 60}, 60},
+          {18_446_744_073_709_551_616, {60, 60}, 60},
+          {@now, {-1, 60}, 60},
+          {@now, {2_592_001, 60}, 60},
+          {@now, {60, 2_592_001}, 60},
+          {@now, {60, 60}, 301}
+        ] do
+      assert BoundCookie.open("malformed", ring, now, ages, skew) == {:error, :invalid_timestamp}
+    end
+
+    assert BoundCookie.open("malformed", ring, @now, {0, 0}, 300) == {:error, :invalid_token}
+    assert BoundCookie.open(@golden, ring, @now, :invalid_ages) == {:error, :invalid_token}
+    assert {:ok, _} = BoundCookie.open(@golden, ring, @now, {0, 0}, 0)
+  end
+
   test "mint accepts the skew boundary and rejects bad times before expired keys" do
     ring = ring()
     boundary = @now - 60
@@ -151,6 +170,44 @@ defmodule DatadeftAuth.Token.BoundCookieTest do
 
     assert {:error, :payload_too_large} =
              BoundCookie.mint(:binary.copy(<<0>>, 98), ring(), @now, @now, @now)
+  end
+
+  test "active key windows must cover the full lifetime within unsigned 64-bit time" do
+    max_time = 18_446_744_073_709_551_615
+
+    for {purpose, lifetime} <- [session: 2_592_000, confirm: 300, pow_proof: 86_400] do
+      mint_until = max_time - lifetime
+      assert {:ok, ring} = Keyring.new(purpose, [{:active, "k", @root, mint_until, max_time}])
+      assert {:ok, "k", _} = Keyring.minting_key(ring, mint_until)
+      assert {:error, :key_expired} = Keyring.minting_key(ring, mint_until + 1)
+      assert {:ok, _} = Keyring.verification_key(ring, "k", max_time)
+
+      assert {:error, :keyring_misconfigured} =
+               Keyring.new(purpose, [{:active, "k", @root, mint_until + 1, max_time}])
+
+      assert {:error, :keyring_misconfigured} =
+               Keyring.new(purpose, [{:active, "k", @root, mint_until + 1, max_time + 1}])
+    end
+  end
+
+  test "verify-only slots share the active slots' key ID rules" do
+    old = {:verify_only, "k", @root, @now}
+    current = active("k", @root)
+
+    for slots <- [[old, current], [current, old]] do
+      assert Keyring.new(:pow_proof, slots) == {:error, :keyring_misconfigured}
+    end
+
+    assert {:ok, _} =
+             Keyring.new(:pow_proof, [
+               current,
+               {:verify_only, String.duplicate("k", 12), @root, @now}
+             ])
+
+    for kid <- ["bad.kid", String.duplicate("k", 13)] do
+      assert {:error, :keyring_misconfigured} =
+               Keyring.new(:pow_proof, [current, {:verify_only, kid, @root, @now}])
+    end
   end
 
   defp ring(root \\ @root) do

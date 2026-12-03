@@ -28,23 +28,17 @@ defmodule DatadeftAuth.Token.BoundCookie do
   def open(value, %Keyring{} = ring, now, {idle, absolute}, skew) do
     {_, typ, cap, _, lifetime} = Keyring.parameters(Keyring.purpose(ring))
 
-    if u64?(now) and skew?(skew) and age?(idle, lifetime) and age?(absolute, lifetime) do
-      # Rust's pre-decrypt cap is ceil((header + payload + tag) * log(256)/log(62)).
-      token_cap = ceil((45 + cap) * (:math.log(256) / :math.log(62)))
-
-      with {:ok, kid, token} <- unwrap(value, token_cap),
-           {:ok, key} <- Keyring.verification_key(ring, kid, now),
-           {:ok, {timestamp, nonce, payload}} <- Branca.decode(token, key),
-           true <- fresh?(timestamp, now, idle, skew),
-           {:ok, iat, body} <- unframe(payload, typ, kid),
-           true <- iat <= timestamp and fresh?(iat, now, absolute, skew) do
-        {:ok, %__MODULE__{kid: kid, timestamp: timestamp, iat: iat, nonce: nonce, body: body}}
-      else
-        {:error, :unavailable} = error -> error
-        _ -> {:error, :invalid_token}
-      end
+    with :ok <- check_open_times(now, skew, {idle, absolute}, lifetime),
+         {:ok, kid, token} <- unwrap(value, encoded_token_cap(cap)),
+         {:ok, key} <- Keyring.verification_key(ring, kid, now),
+         {:ok, {timestamp, nonce, payload}} <- Branca.decode(token, key),
+         true <- fresh?(timestamp, now, idle, skew),
+         {:ok, iat, body} <- unframe(payload, typ, kid),
+         true <- iat <= timestamp and fresh?(iat, now, absolute, skew) do
+      {:ok, %__MODULE__{kid: kid, timestamp: timestamp, iat: iat, nonce: nonce, body: body}}
     else
-      {:error, :invalid_timestamp}
+      {:error, reason} = error when reason in [:invalid_timestamp, :unavailable] -> error
+      _ -> {:error, :invalid_token}
     end
   end
 
@@ -53,6 +47,14 @@ defmodule DatadeftAuth.Token.BoundCookie do
   defp check_mint_times(timestamp, iat, now, skew) do
     if u32?(timestamp) and u32?(iat) and u64?(now) and skew?(skew) and
          iat <= timestamp and abs(timestamp - now) <= skew do
+      :ok
+    else
+      {:error, :invalid_timestamp}
+    end
+  end
+
+  defp check_open_times(now, skew, {idle, absolute}, lifetime) do
+    if u64?(now) and skew?(skew) and age?(idle, lifetime) and age?(absolute, lifetime) do
       :ok
     else
       {:error, :invalid_timestamp}
@@ -78,6 +80,10 @@ defmodule DatadeftAuth.Token.BoundCookie do
        do: {:ok, iat, body}
 
   defp unframe(_, _, _), do: {:error, :invalid_token}
+
+  # Rust's pre-decrypt cap accounts for Base62 expansion of header, payload and tag.
+  defp encoded_token_cap(payload_cap),
+    do: ceil((45 + payload_cap) * (:math.log(256) / :math.log(62)))
 
   defp unwrap("v1." <> rest, token_cap) when byte_size(rest) <= 65 + token_cap do
     case :binary.split(rest, ".") do

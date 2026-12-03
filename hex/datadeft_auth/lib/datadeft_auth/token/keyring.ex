@@ -76,7 +76,7 @@ defmodule DatadeftAuth.Token.Keyring do
   defp add_slot({:active, kid, root, mint, verify}, purpose, nil, keys) do
     {_, _, _, _, lifetime} = parameters(purpose)
 
-    if u64?(mint) and u64?(verify) and mint + lifetime <= verify,
+    if active_window_covers_lifetime?(mint, verify, lifetime),
       do: insert_slot(purpose, kid, root, mint, verify, kid, keys),
       else: :error
   end
@@ -89,18 +89,30 @@ defmodule DatadeftAuth.Token.Keyring do
 
   defp add_slot(_, _, _, _), do: :error
 
-  defp insert_slot(purpose, kid, root, mint, verify, active, keys) do
-    {info, typ, cap, largest, _} = parameters(purpose)
+  defp active_window_covers_lifetime?(mint, verify, lifetime) do
+    u64?(mint) and u64?(verify) and mint + lifetime <= verify
+  end
 
-    if valid_kid?(kid) and byte_size(kid) + byte_size(typ) + 7 + largest <= cap and
+  defp insert_slot(purpose, kid, root, mint, verify, active, keys) do
+    {info, type, payload_cap, largest_body, _} = parameters(purpose)
+
+    if valid_kid_for_cookie?(kid, type, payload_cap, largest_body) and
          is_binary(root) and byte_size(root) == 32 and not Map.has_key?(keys, kid) do
-      # RFC 5869: absent salt is HashLen zero bytes; 32 output bytes take one block.
-      prk = :crypto.mac(:hmac, :sha256, <<0::256>>, root)
-      key = :crypto.mac(:hmac, :sha256, prk, [info, <<0>>, kid, <<1>>])
+      key = derive_cookie_key(root, info, kid)
       {:ok, active, Map.put(keys, kid, {key, mint, verify})}
     else
       :error
     end
+  end
+
+  defp valid_kid_for_cookie?(kid, type, payload_cap, largest_body) do
+    valid_kid?(kid) and byte_size(kid) + byte_size(type) + 7 + largest_body <= payload_cap
+  end
+
+  defp derive_cookie_key(root, info, kid) do
+    # RFC 5869: absent salt is HashLen zero bytes; 32 output bytes take one block.
+    prk = :crypto.mac(:hmac, :sha256, <<0::256>>, root)
+    :crypto.mac(:hmac, :sha256, prk, [info, <<0>>, kid, <<1>>])
   end
 
   defp u64?(value), do: is_integer(value) and value in 0..@u64_max
