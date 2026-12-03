@@ -15,7 +15,7 @@ run = "mix compile --warnings-as-errors"
 run = "mix test --warnings-as-errors"
 
 [tasks.dialyzer]
-description = "Analyze the Elixir library with OTP Dialyzer (reports warnings without failing)"
+description = "Analyze the Elixir library with OTP Dialyzer (fails on any warning)"
 depends = ["deps"]
 run = "sh scripts/dialyzer.sh"
 

@@ -56,6 +56,7 @@ Tasks outside `verify`:
 | --- | --- | --- |
 | `dynamodb-local-test` | Rust integration tests against DynamoDB Local. Needs Docker. | Yes |
 | `dynamodb-compatibility-test` | Mixed Rust/Elixir account lookup and shared counter/race tests. Needs Docker. | Yes |
+| `elixir-dialyzer` | Dialyzer on the Elixir library; any warning fails. | Yes, on one BEAM image |
 | `browser-compatibility-test` | Cross-server Chromium sign-in, rotation and logout on DynamoDB Local. Needs Docker. | No; run it on each release candidate |
 | `hex-source-smoke` | Builds the Hex archive and a clean Mix release from it. | No |
 | `aws-acceptance` | Maintainer-only live AWS key-rotation smoke. | No |

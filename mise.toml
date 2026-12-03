@@ -158,7 +158,7 @@ mise -C hex/datadeft_auth run verify
 """
 
 [tasks.elixir-dialyzer]
-description = "Report Dialyzer findings for the Elixir library"
+description = "Run Dialyzer on the Elixir library (fails on any warning)"
 run = "mise -C hex/datadeft_auth run dialyzer"
 
 [tasks.bandit-verify]

@@ -16,15 +16,9 @@ done
 
 # Analyze dependencies for context, but report warnings only in this package.
 # Avoid user-specific Dialyzer settings so CI and local runs use the same flags.
-status=0
+# Any warning fails the run (exit status 2).
 DIALYZER_CONFIG=/dev/null dialyzer "$@" --incremental --plt "$build/analysis.plt" \
   --fullpath -Wmissing_return \
   --apps erts kernel stdlib compiler crypto public_key ssl inets asn1 runtime_tools syntax_tools \
   "$elixir_lib"/*/ebin "$build"/lib/*/ebin \
-  --warning_apps "$build/lib/datadeft_auth/ebin" || status=$?
-
-case "$status" in
-  0) ;;
-  2) printf '%s\n' 'Dialyzer reported warnings (report-only baseline).' ;;
-  *) exit "$status" ;;
-esac
+  --warning_apps "$build/lib/datadeft_auth/ebin"
