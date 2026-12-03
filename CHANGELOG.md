@@ -6,6 +6,20 @@ All notable changes to this workspace are recorded here. The format follows
 
 ## Unreleased
 
+## 0.8.1 (2026-12-03)
+
+<!-- Release notes generated using configuration in .github/release.yml at main -->
+
+## What's Changed
+* test(elixir): run Dialyzer in report-only mode by @l1x in https://github.com/DataDeft/datadeft-auth/pull/53
+* fix(elixir): resolve Dialyzer and Credo findings; gate Elixir checks; move scripts to TypeScript by @l1x in https://github.com/DataDeft/datadeft-auth/pull/55
+* refactor(elixir): make the SSO profile key check explicit by @l1x in https://github.com/DataDeft/datadeft-auth/pull/56
+* fix(elixir): give [profile default] priority over [default] by @l1x in https://github.com/DataDeft/datadeft-auth/pull/59
+* refactor(elixir): clarify auth validation, retries, and storage checks by @l1x in https://github.com/DataDeft/datadeft-auth/pull/57
+
+
+**Full Changelog**: https://github.com/DataDeft/datadeft-auth/compare/v0.8.0...v0.8.1
+
 ## [0.8.0](https://github.com/DataDeft/datadeft-auth/compare/v0.7.1...v0.8.0) (2026-12-03)
 
 ### ⚠ BREAKING CHANGES
