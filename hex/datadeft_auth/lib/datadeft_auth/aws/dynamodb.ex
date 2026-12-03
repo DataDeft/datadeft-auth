@@ -21,13 +21,13 @@ defmodule DatadeftAuth.AWS.DynamoDB do
   @enforce_keys [:table, :storage_key, :client, :cleanup_grace_secs]
   defstruct [:table, :storage_key, :client, :cleanup_grace_secs, previous_storage_key: nil]
 
-  @opaque t :: %__MODULE__{
-            table: String.t(),
-            storage_key: StorageKey.t(),
-            previous_storage_key: StorageKey.t() | nil,
-            client: {module(), term()},
-            cleanup_grace_secs: non_neg_integer()
-          }
+  @type t :: %__MODULE__{
+          table: String.t(),
+          storage_key: StorageKey.t(),
+          previous_storage_key: StorageKey.t() | nil,
+          client: {module(), term()},
+          cleanup_grace_secs: non_neg_integer()
+        }
   @type decision :: {:ok, :allowed | :denied} | {:error, atom()}
   @u64_max 18_446_744_073_709_551_615
   @u32_max 4_294_967_295

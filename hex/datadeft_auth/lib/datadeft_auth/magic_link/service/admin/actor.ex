@@ -2,7 +2,7 @@ defmodule DatadeftAuth.MagicLink.Service.Admin.Actor do
   @moduledoc "An app-authorized audit actor and optional reason. Neither is logged."
   @enforce_keys [:id, :reason]
   defstruct @enforce_keys
-  @opaque t :: %__MODULE__{id: binary(), reason: binary() | nil}
+  @type t :: %__MODULE__{id: binary(), reason: binary() | nil}
 
   @controls ~r/[\x{0}-\x{1f}\x{7f}-\x{9f}\x{00ad}\x{061c}\x{180e}\x{200b}-\x{200f}\x{2028}-\x{202e}\x{2060}-\x{2069}\x{feff}]/u
 

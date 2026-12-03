@@ -13,14 +13,14 @@ defmodule DatadeftAuth.AWS.SecretsManager do
     @moduledoc false
     @enforce_keys [:manager, :name, :version]
     defstruct @enforce_keys
-    @opaque t :: %__MODULE__{}
+    @type t :: %__MODULE__{}
   end
 
   defmodule Documents do
     @moduledoc false
     @enforce_keys [:active, :previous]
     defstruct @enforce_keys
-    @opaque t :: %__MODULE__{}
+    @type t :: %__MODULE__{}
   end
 
   @doc "Configure an AWS Secrets Manager name or ARN and explicit stage or version ID."

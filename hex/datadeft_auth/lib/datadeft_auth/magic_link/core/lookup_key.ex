@@ -2,7 +2,7 @@ defmodule DatadeftAuth.MagicLink.Core.LookupKey do
   @moduledoc "Loaded magic-link HMAC key; distinct from storage and cookie keys."
   @enforce_keys [:bytes]
   defstruct [:bytes]
-  @opaque t :: %__MODULE__{bytes: binary()}
+  @type t :: %__MODULE__{bytes: binary()}
 
   @spec new(term()) :: {:ok, t()} | {:error, :bad_key_length}
   def new(bytes) when is_binary(bytes) and byte_size(bytes) == 32,

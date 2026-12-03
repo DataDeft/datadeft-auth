@@ -11,7 +11,7 @@ defmodule DatadeftAuth.AWS.SES do
 
   @enforce_keys [:client, :from, :render, :reply_to]
   defstruct @enforce_keys
-  @opaque t :: %__MODULE__{}
+  @type t :: %__MODULE__{}
 
   defmodule Rendered do
     @moduledoc "Application-rendered message. Content can include a bearer URL; do not log it."

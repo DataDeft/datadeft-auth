@@ -3,7 +3,7 @@ defmodule DatadeftAuth.MagicLink.Service.UserId do
   @enforce_keys [:value]
   defstruct [:value]
 
-  @opaque t :: %__MODULE__{value: String.t()}
+  @type t :: %__MODULE__{value: String.t()}
 
   @spec parse(term()) :: {:ok, t()} | {:error, :invalid_user_id}
   def parse("usr-" <> hex = value) when byte_size(hex) == 32 do

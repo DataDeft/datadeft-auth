@@ -61,7 +61,7 @@ defmodule DatadeftAuth.MagicLink.Service.Flow do
 
   @enforce_keys [:lookup_key, :cookie_keys, :versions, :io, :policy]
   defstruct [:lookup_key, :cookie_keys, :versions, :io, :policy]
-  @opaque t :: %__MODULE__{}
+  @type t :: %__MODULE__{}
   @type reason :: :magic_link_unavailable | :bad_request | :unavailable | :internal
   @type failure :: {:error, reason()}
   @type dependencies :: %{

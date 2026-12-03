@@ -6,7 +6,7 @@ defmodule DatadeftAuth.MagicLink.Core.Token do
   """
   @enforce_keys [:selector, :verifier]
   defstruct [:selector, :verifier]
-  @opaque t :: %__MODULE__{selector: String.t(), verifier: String.t()}
+  @type t :: %__MODULE__{selector: String.t(), verifier: String.t()}
 
   @spec parse(term()) :: {:ok, t()} | {:error, :invalid_token}
   def parse(<<"mlv1.", selector::binary-size(32), ".", verifier::binary-size(64)>>) do
@@ -38,8 +38,10 @@ defmodule DatadeftAuth.MagicLink.Core.Token do
     do: "mlv1." <> selector <> "." <> verifier
 
   @doc false
+  @spec selector(t()) :: String.t()
   def selector(%__MODULE__{selector: selector}), do: selector
   @doc false
+  @spec verifier(t()) :: String.t()
   def verifier(%__MODULE__{verifier: verifier}), do: verifier
 
   defp lower_hex?(value), do: match?({:ok, _}, Base.decode16(value, case: :lower))

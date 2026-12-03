@@ -33,7 +33,7 @@ if Code.ensure_loaded?(Plug.Conn) do
 
     @enforce_keys [:request, :flow, :session, :origin, :opts, :idle]
     defstruct [:request, :flow, :session, :origin, :opts, :idle]
-    @opaque t :: %__MODULE__{}
+    @type t :: %__MODULE__{}
 
     @doc """
     Combine matching services and require one canonical public HTTPS origin

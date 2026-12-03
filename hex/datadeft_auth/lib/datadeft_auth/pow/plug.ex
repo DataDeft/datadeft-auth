@@ -27,7 +27,7 @@ if Code.ensure_loaded?(Plug.Conn) do
       :io
     ]
     defstruct @enforce_keys
-    @opaque t :: %__MODULE__{}
+    @type t :: %__MODULE__{}
 
     @json "application/json"
     @body_limit 1024

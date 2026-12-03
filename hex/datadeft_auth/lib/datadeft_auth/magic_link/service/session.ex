@@ -23,23 +23,23 @@ defmodule DatadeftAuth.MagicLink.Service.Session do
     @enforce_keys [:record, :cookie, :validated_at]
     defstruct [:record, :cookie, :validated_at]
 
-    @opaque t :: %__MODULE__{
-              record: SessionRecord.t(),
-              cookie: SessionCookie.t(),
-              validated_at: non_neg_integer()
-            }
+    @type t :: %__MODULE__{
+            record: SessionRecord.t(),
+            cookie: SessionCookie.t(),
+            validated_at: non_neg_integer()
+          }
   end
 
   @enforce_keys [:keyring, :repository, :clock, :ages, :country_policy]
   defstruct [:keyring, :repository, :clock, :ages, :country_policy]
 
-  @opaque t :: %__MODULE__{
-            keyring: Keyring.t(),
-            repository: {module(), term()},
-            clock: clock(),
-            ages: ages(),
-            country_policy: CountryPolicy.t()
-          }
+  @type t :: %__MODULE__{
+          keyring: Keyring.t(),
+          repository: {module(), term()},
+          clock: clock(),
+          ages: ages(),
+          country_policy: CountryPolicy.t()
+        }
   @type ages :: {pos_integer(), pos_integer()}
   @type clock :: (-> {:ok, non_neg_integer()} | {:error, atom()})
   @type failure :: {:error, :invalid_session | :unavailable | :internal}

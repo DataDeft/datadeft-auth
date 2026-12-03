@@ -8,7 +8,7 @@ defmodule DatadeftAuth.MagicLink.Core.Lookup do
   @enforce_keys [:kind, :bytes]
   defstruct [:kind, :bytes]
   @type kind :: :email | :selector | :verifier
-  @opaque t :: %__MODULE__{kind: kind(), bytes: binary()}
+  @type t :: %__MODULE__{kind: kind(), bytes: binary()}
 
   @spec email(LookupKey.t(), Email.t()) :: {:ok, t()} | {:error, atom()}
   def email(key, %Email{} = email) do

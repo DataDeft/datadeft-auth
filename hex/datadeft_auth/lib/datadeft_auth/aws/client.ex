@@ -10,7 +10,7 @@ defmodule DatadeftAuth.AWS.Client do
 
   @enforce_keys [:region, :source, :transport, :clock]
   defstruct @enforce_keys
-  @opaque t :: %__MODULE__{}
+  @type t :: %__MODULE__{}
   @type headers :: [{binary(), binary()}]
   @type transport ::
           (binary(), headers(), binary() ->
