@@ -227,9 +227,14 @@ defmodule DatadeftAuth.MagicLink.PlugTest do
   end
 
   test "request accepts a null or string locale", %{web: web} do
-    for locale <- ["null", ~s("de-AT")] do
-      body = String.replace_suffix(@request_body, "}", ~s(,"locale":#{locale}}))
-      response = Web.request(json(:post, "/auth/magic-link/request", body), web)
+    for {json_locale, locale} <- [{"null", nil}, {~s("de-AT"), "de-AT"}] do
+      body = String.replace_suffix(@request_body, "}", ~s(,"locale":#{json_locale}}))
+      request = json(:post, "/auth/magic-link/request", body)
+
+      assert {:ok, {"alice@example.test", true, true, ^locale}, _} =
+               Web.Input.request_body(request)
+
+      response = Web.request(request, web)
       assert {response.status, response.resp_body} == {200, ~s({"status":"ok"})}
       assert_received {:mail, _}
     end

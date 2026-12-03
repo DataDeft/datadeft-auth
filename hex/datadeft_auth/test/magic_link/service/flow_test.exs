@@ -181,6 +181,22 @@ defmodule DatadeftAuth.MagicLink.Service.FlowTest do
     assert Flow.temporary_state_action(:magic_link_unavailable) == :clear
   end
 
+  test "confirmed conflicts replan at most twice, then fail as unavailable" do
+    {service, store, _row, token, _keys} = setup_flow()
+    assert {:ok, landing} = Flow.land(service, Token.value(token))
+    cookie = ConfirmCookie.cookie_value(landing.flow)
+    nonce = ConfirmCookie.confirmation(landing.flow)
+
+    Agent.update(store, &%{&1 | commits: List.duplicate({{:error, :session_conflict}, %{}}, 3)})
+
+    assert Flow.confirm(service, cookie, nonce, nil) == {:error, :unavailable}
+    assert_received {:commit, first}
+    assert_received {:commit, second}
+    assert_received {:commit, third}
+    assert length(Enum.uniq([first.session_id, second.session_id, third.session_id])) == 3
+    refute_received {:commit, _}
+  end
+
   test "commit outages exhaust three attempts without rereading or replanning" do
     {service, store, row, token, _keys} = setup_flow()
     assert {:ok, landing} = Flow.land(service, Token.value(token))
