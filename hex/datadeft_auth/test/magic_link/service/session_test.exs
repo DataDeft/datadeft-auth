@@ -21,16 +21,19 @@ defmodule DatadeftAuth.MagicLink.Service.SessionTest do
   defmodule Repository do
     @behaviour DatadeftAuth.MagicLink.Service.SessionRepository
 
+    @impl true
     def find_session({owner, row, _}, id, now) do
       send(owner, {:find, id, now})
       row
     end
 
+    @impl true
     def is_session_owner_active({owner, _, active}, id, created) do
       send(owner, {:active, id, created})
       active
     end
 
+    @impl true
     def revoke_session({owner, _, _}, id, now) do
       send(owner, {:revoke, id, now})
       :ok
@@ -93,8 +96,11 @@ defmodule DatadeftAuth.MagicLink.Service.SessionTest do
   defmodule Revocation do
     @behaviour DatadeftAuth.MagicLink.Service.SessionRepository
 
+    @impl true
     def find_session(_, _, _), do: {:ok, nil}
+    @impl true
     def is_session_owner_active(_, _, _), do: {:ok, false}
+    @impl true
     def revoke_session(result, _, _), do: result
   end
 

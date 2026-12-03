@@ -114,9 +114,8 @@ defmodule DatadeftAuth.PoW.Flow do
   defp mint_proof(ring, tid, delta, now_ms, classify) do
     class = classify.(delta)
 
-    with {:ok, cookie} <- ProofCookie.mint(ring, tid, class, div(now_ms, 1_000)) do
-      {:ok, %Minted{cookie: cookie, mint_to_verify_ms: delta}}
-    else
+    case ProofCookie.mint(ring, tid, class, div(now_ms, 1_000)) do
+      {:ok, cookie} -> {:ok, %Minted{cookie: cookie, mint_to_verify_ms: delta}}
       _ -> {:error, :internal}
     end
   catch

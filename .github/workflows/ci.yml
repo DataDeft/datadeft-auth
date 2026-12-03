@@ -52,7 +52,7 @@ jobs:
         # architecture and the newest on the other.
         include:
           - { distro: debian, runner: ubuntu-latest, image: 'elixir:1.16.3-otp-26' }
-          # Run the report-only Dialyzer baseline on one modern BEAM image.
+          # Run Dialyzer on one modern BEAM image; any warning fails the job.
           - { distro: debian, runner: ubuntu-24.04-arm, image: 'elixir:1.19-otp-28', dialyzer: true }
           - { distro: alpine, runner: ubuntu-latest, image: 'elixir:1.19-otp-28-alpine' }
           - { distro: alpine, runner: ubuntu-24.04-arm, image: 'elixir:1.16.3-otp-26-alpine' }

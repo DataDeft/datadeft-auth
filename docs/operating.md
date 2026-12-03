@@ -39,7 +39,8 @@ mise run verify
 - TypeScript: `ts-verify` checks formatting with Prettier, type-checks and
   lints `scripts/`, then runs the npm package gate. `ts-fmt` applies the
   formatting.
-- Elixir: `elixir-verify` (the package), `bandit-verify` and
+- Elixir: `elixir-verify` (the package: formatting, compile warnings, Credo
+  and tests), `bandit-verify` and
   `aws-transports-verify` (the example consumers), and `compatibility-test`
   (shared storage-HMAC and email vectors asserted by Rust and Elixir). It
   needs Elixir >= 1.16 and OTP >= 26.
@@ -56,6 +57,7 @@ Tasks outside `verify`:
 | --- | --- | --- |
 | `dynamodb-local-test` | Rust integration tests against DynamoDB Local. Needs Docker. | Yes |
 | `dynamodb-compatibility-test` | Mixed Rust/Elixir account lookup and shared counter/race tests. Needs Docker. | Yes |
+| `elixir-dialyzer` | Dialyzer on the Elixir library; any warning fails. | Yes, on one BEAM image |
 | `browser-compatibility-test` | Cross-server Chromium sign-in, rotation and logout on DynamoDB Local. Needs Docker. | No; run it on each release candidate |
 | `hex-source-smoke` | Builds the Hex archive and a clean Mix release from it. | No |
 | `aws-acceptance` | Maintainer-only live AWS key-rotation smoke. | No |

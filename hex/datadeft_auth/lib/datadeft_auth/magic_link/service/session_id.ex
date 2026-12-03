@@ -2,7 +2,7 @@ defmodule DatadeftAuth.MagicLink.Service.SessionId do
   @moduledoc "Canonical Rust-compatible SessionId. Explicit access only; inspect is redacted."
   @enforce_keys [:value]
   defstruct [:value]
-  @opaque t :: %__MODULE__{value: String.t()}
+  @type t :: %__MODULE__{value: String.t()}
 
   @spec parse(term()) :: {:ok, t()} | {:error, :invalid_session_id}
   def parse("sid-" <> hex = value) when byte_size(hex) == 64 do

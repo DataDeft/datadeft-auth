@@ -5,7 +5,7 @@ defmodule DatadeftAuth.AWS.Credentials do
   """
   @enforce_keys [:access_key_id, :secret_access_key, :session_token]
   defstruct @enforce_keys
-  @opaque t :: %__MODULE__{}
+  @type t :: %__MODULE__{}
 
   @doc false
   @spec new(binary(), binary(), binary()) :: {:ok, t()} | {:error, :invalid_credentials}

@@ -16,7 +16,7 @@ defmodule DatadeftAuth.Token.Keyring do
   @type slot ::
           {:active, binary(), binary(), non_neg_integer(), non_neg_integer()}
           | {:verify_only, binary(), binary(), non_neg_integer()}
-  @opaque t :: %__MODULE__{purpose: purpose(), active: binary(), slots: map()}
+  @type t :: %__MODULE__{purpose: purpose(), active: binary(), slots: map()}
   @u64_max 18_446_744_073_709_551_615
 
   @spec new(purpose(), [slot()]) :: {:ok, t()} | {:error, :keyring_misconfigured}

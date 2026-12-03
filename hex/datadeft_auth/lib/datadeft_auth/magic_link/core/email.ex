@@ -10,7 +10,7 @@ defmodule DatadeftAuth.MagicLink.Core.Email do
   @enforce_keys [:value]
   defstruct [:value]
 
-  @opaque t :: %__MODULE__{value: String.t()}
+  @type t :: %__MODULE__{value: String.t()}
   @type error :: {:error, :invalid_email}
 
   # Rust str::trim uses Unicode White_Space, not all invisible characters.

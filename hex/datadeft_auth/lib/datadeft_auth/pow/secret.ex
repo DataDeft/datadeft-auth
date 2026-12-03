@@ -4,7 +4,7 @@ defmodule DatadeftAuth.PoW.Secret do
   @enforce_keys [:key]
   defstruct [:key]
 
-  @opaque t :: %__MODULE__{key: <<_::256>>}
+  @type t :: %__MODULE__{key: <<_::256>>}
 
   @spec new(binary()) :: {:ok, t()} | {:error, :invalid_secret}
   def new(<<_::256>> = key), do: {:ok, %__MODULE__{key: key}}

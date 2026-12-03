@@ -6,7 +6,7 @@ defmodule DatadeftAuth.MagicLink.Service.CountryPolicy do
 
   @enforce_keys [:pins]
   defstruct [:pins]
-  @opaque t :: :exact | %__MODULE__{pins: %{binary() => binary()}}
+  @type t :: :exact | %__MODULE__{pins: %{binary() => binary()}}
   @eu27 ~w(AT BE BG CY CZ DE DK EE ES FI FR GR HR HU IE IT LT LU LV MT NL PL PT RO SE SI SK)
 
   @spec eu27() :: t()
@@ -14,7 +14,7 @@ defmodule DatadeftAuth.MagicLink.Service.CountryPolicy do
 
   @doc "Build a policy from `{tag, members}` pairs; overlapping groups and duplicate tags are invalid."
   @spec groups([{binary(), [binary()]}]) :: {:ok, t()} | {:error, :invalid_country_policy}
-  def groups(groups), do: add_groups(groups, %{}, MapSet.new())
+  def groups(groups), do: add_groups(groups, %{}, %{})
 
   @doc "Pin a trusted country; pseudo-codes in the group-tag namespace count as missing."
   @spec pin(t(), binary() | nil) :: binary() | nil
@@ -33,9 +33,9 @@ defmodule DatadeftAuth.MagicLink.Service.CountryPolicy do
   defp add_groups([], pins, _), do: {:ok, %__MODULE__{pins: pins}}
 
   defp add_groups([{tag, [_ | _] = countries} | rest], pins, tags) do
-    with true <- group_tag?(tag) and not MapSet.member?(tags, tag),
+    with true <- group_tag?(tag) and not Map.has_key?(tags, tag),
          {:ok, next} <- add_countries(countries, tag, pins) do
-      add_groups(rest, next, MapSet.put(tags, tag))
+      add_groups(rest, next, Map.put(tags, tag, true))
     else
       _ -> {:error, :invalid_country_policy}
     end

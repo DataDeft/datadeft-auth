@@ -22,7 +22,7 @@ defmodule DatadeftAuth.PoW.ProofCookie do
     @moduledoc false
     @enforce_keys [:value]
     defstruct [:value]
-    @opaque t :: %__MODULE__{value: binary()}
+    @type t :: %__MODULE__{value: binary()}
   end
 
   @doc "Mint a v1 proof without a class, or a v2 proof with an opaque class byte."

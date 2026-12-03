@@ -3,7 +3,7 @@ defmodule DatadeftAuth.MagicLink.Service.LocaleAllowlist do
 
   @enforce_keys [:default, :tags]
   defstruct [:default, :tags]
-  @opaque t :: %__MODULE__{default: String.t(), tags: [String.t()]}
+  @type t :: %__MODULE__{default: String.t(), tags: [String.t()]}
 
   @spec new(String.t(), [String.t()]) :: {:ok, t()} | {:error, :invalid_locale_allowlist}
   def new(default, others) when is_list(others) do

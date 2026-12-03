@@ -4,9 +4,6 @@ defmodule DatadeftAuth.Compatibility.DynamoDBTest do
   alias DatadeftAuth.AWS.DynamoDB
   alias DatadeftAuth.AWS.DynamoDB.Keys
   alias DatadeftAuth.AWS.StorageKey
-  alias DatadeftAuth.PoW
-  alias DatadeftAuth.Test.{AwsCredentials, LocalDynamo}
-  alias DatadeftAuth.Token.Keyring
   alias DatadeftAuth.MagicLink.Core.{ConfirmCookie, Email, Lookup, LookupKey, Token}
 
   alias DatadeftAuth.MagicLink.Service.{
@@ -24,6 +21,10 @@ defmodule DatadeftAuth.Compatibility.DynamoDBTest do
     SessionId,
     UserId
   }
+
+  alias DatadeftAuth.PoW
+  alias DatadeftAuth.Test.{AwsCredentials, LocalDynamo}
+  alias DatadeftAuth.Token.Keyring
 
   @moduletag :dynamodb
   @moduletag timeout: 180_000

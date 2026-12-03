@@ -15,13 +15,13 @@ defmodule DatadeftAuth.PoW.Policy do
   ]
   defstruct @enforce_keys
 
-  @opaque t :: %__MODULE__{
-            difficulty: 1..64,
-            per_solve: 1..1_000,
-            challenge_max_age_secs: 1..600,
-            proof_ttl_secs: 1..86_400,
-            clock_skew_secs: 0..300
-          }
+  @type t :: %__MODULE__{
+          difficulty: 1..64,
+          per_solve: 1..1_000,
+          challenge_max_age_secs: 1..600,
+          proof_ttl_secs: 1..86_400,
+          clock_skew_secs: 0..300
+        }
 
   @opts [challenge_max_age_secs: 120, proof_ttl_secs: 10_800, clock_skew_secs: 60]
   @u64_max 18_446_744_073_709_551_615

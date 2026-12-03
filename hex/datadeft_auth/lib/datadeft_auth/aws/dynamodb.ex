@@ -13,7 +13,16 @@ defmodule DatadeftAuth.AWS.DynamoDB do
   @behaviour DatadeftAuth.MagicLink.Service.SessionRepository
   @behaviour DatadeftAuth.PoW.ProofBudget
 
-  alias DatadeftAuth.AWS.DynamoDB.{Items, Keys}
+  alias DatadeftAuth.AWS.DynamoDB.{
+    Authentication,
+    Items,
+    Keys,
+    MagicLinks,
+    Rotation,
+    Sessions,
+    Users
+  }
+
   alias DatadeftAuth.AWS.StorageKey
   alias DatadeftAuth.MagicLink.Service.Dependency
   alias DatadeftAuth.PoW.ProofBudget
@@ -21,13 +30,13 @@ defmodule DatadeftAuth.AWS.DynamoDB do
   @enforce_keys [:table, :storage_key, :client, :cleanup_grace_secs]
   defstruct [:table, :storage_key, :client, :cleanup_grace_secs, previous_storage_key: nil]
 
-  @opaque t :: %__MODULE__{
-            table: String.t(),
-            storage_key: StorageKey.t(),
-            previous_storage_key: StorageKey.t() | nil,
-            client: {module(), term()},
-            cleanup_grace_secs: non_neg_integer()
-          }
+  @type t :: %__MODULE__{
+          table: String.t(),
+          storage_key: StorageKey.t(),
+          previous_storage_key: StorageKey.t() | nil,
+          client: {module(), term()},
+          cleanup_grace_secs: non_neg_integer()
+        }
   @type decision :: {:ok, :allowed | :denied} | {:error, atom()}
   @u64_max 18_446_744_073_709_551_615
   @u32_max 4_294_967_295
@@ -68,19 +77,19 @@ defmodule DatadeftAuth.AWS.DynamoDB do
   @doc "Idempotently rekey email lookups before retiring the previous storage key."
   @spec rekey_email_lookups(t()) :: {:ok, non_neg_integer()} | {:error, atom()}
   def rekey_email_lookups(%__MODULE__{} = store),
-    do: DatadeftAuth.AWS.DynamoDB.Rotation.rekey(store)
+    do: Rotation.rekey(store)
 
   @doc "Conditionally persist a keyed challenge; never stores raw selector/verifier material."
   @spec put_magic_link_if_absent(t(), DatadeftAuth.MagicLink.Service.Challenge.t()) ::
           :ok | {:error, atom()}
   def put_magic_link_if_absent(%__MODULE__{} = store, record),
-    do: DatadeftAuth.AWS.DynamoDB.MagicLinks.put(store, record)
+    do: MagicLinks.put(store, record)
 
   @doc "Read a candidate without consuming it. Service policy owns expiry and verifier checks."
   @spec find_magic_link_for_authentication(t(), DatadeftAuth.MagicLink.Core.Lookup.t()) ::
           {:ok, DatadeftAuth.MagicLink.Service.Challenge.t() | nil} | {:error, atom()}
   def find_magic_link_for_authentication(%__MODULE__{} = store, selector),
-    do: DatadeftAuth.AWS.DynamoDB.MagicLinks.find(store, selector)
+    do: MagicLinks.find(store, selector)
 
   @doc """
   Atomically consume the exact challenge and create its account/session/index.
@@ -95,14 +104,14 @@ defmodule DatadeftAuth.AWS.DynamoDB do
           :ok
           | {:error, :rejected | :user_conflict | :session_conflict | :unavailable | :internal}
   def commit_magic_link_authentication(%__MODULE__{} = store, command),
-    do: DatadeftAuth.AWS.DynamoDB.Authentication.commit(store, command)
+    do: Authentication.commit(store, command)
 
   @doc "Read a normalized account through its keyed lookup and authoritative profile."
   @spec find_user_for_authentication(t(), DatadeftAuth.MagicLink.Core.Email.t()) ::
           {:ok, DatadeftAuth.MagicLink.Service.User.t() | nil}
           | {:error, :unavailable | :internal}
   def find_user_for_authentication(%__MODULE__{} = store, email),
-    do: DatadeftAuth.AWS.DynamoDB.Users.find(store, email)
+    do: Users.find(store, email)
 
   @doc "Strongly read a live session, trying the previous storage key only on a miss."
   @impl true
@@ -110,21 +119,21 @@ defmodule DatadeftAuth.AWS.DynamoDB do
           {:ok, DatadeftAuth.MagicLink.Service.SessionRecord.t() | nil}
           | {:error, :unavailable | :internal}
   def find_session(%__MODULE__{} = store, session_id, now),
-    do: DatadeftAuth.AWS.DynamoDB.Sessions.find(store, session_id, now)
+    do: Sessions.find(store, session_id, now)
 
   @doc "Revoke an existing session without creating a row or overwriting an earlier revocation."
   @impl true
   @spec revoke_session(t(), DatadeftAuth.MagicLink.Service.SessionId.t(), non_neg_integer()) ::
           :ok | {:error, :conditional_write_failed | :unavailable | :internal}
   def revoke_session(%__MODULE__{} = store, session_id, now),
-    do: DatadeftAuth.AWS.DynamoDB.Sessions.revoke(store, session_id, now)
+    do: Sessions.revoke(store, session_id, now)
 
   @doc "Check the enabled authoritative profile and the re-enable watermark."
   @impl true
   @spec is_session_owner_active(t(), DatadeftAuth.MagicLink.Service.UserId.t(), non_neg_integer()) ::
           {:ok, boolean()} | {:error, :unavailable | :internal}
   def is_session_owner_active(%__MODULE__{} = store, user_id, created),
-    do: DatadeftAuth.AWS.DynamoDB.Sessions.owner_active(store, user_id, created)
+    do: Sessions.owner_active(store, user_id, created)
 
   @doc "Spend from the shared Rust-compatible PoW budget using the authenticated solve identity."
   @impl true
@@ -132,11 +141,11 @@ defmodule DatadeftAuth.AWS.DynamoDB do
           ProofBudget.decision()
   def spend(store, tid, per_solve, expires, now)
       when is_integer(per_solve) and per_solve in 1..1_000 do
-    with {:ok, key} <- ProofBudget.key(tid) do
-      case check_lifetime_limit(store, key, per_solve, expires, now) do
-        {:ok, :allowed} -> {:ok, :spent}
-        {:ok, :denied} -> {:ok, :exhausted}
-        {:error, _} -> {:error, :unavailable}
+    with {:ok, key} <- ProofBudget.key(tid),
+         {:ok, decision} <- check_lifetime_limit(store, key, per_solve, expires, now) do
+      case decision do
+        :allowed -> {:ok, :spent}
+        :denied -> {:ok, :exhausted}
       end
     else
       _ -> {:error, :unavailable}

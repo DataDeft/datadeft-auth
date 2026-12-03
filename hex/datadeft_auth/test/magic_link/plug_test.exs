@@ -13,6 +13,8 @@ defmodule DatadeftAuth.MagicLink.PlugTest do
   @bad_request ~s({"error":"bad_request","message":"Invalid request."})
 
   defmodule Store do
+    @behaviour DatadeftAuth.MagicLink.Service.SessionRepository
+
     alias DatadeftAuth.MagicLink.Core.Lookup
     alias DatadeftAuth.MagicLink.Service.SessionRecord
 
@@ -74,6 +76,7 @@ defmodule DatadeftAuth.MagicLink.PlugTest do
       end)
     end
 
+    @impl true
     def find_session(pid, id, _) do
       fault!(pid, :session)
 
@@ -85,11 +88,13 @@ defmodule DatadeftAuth.MagicLink.PlugTest do
       end)
     end
 
+    @impl true
     def is_session_owner_active(pid, _, _) do
       fault!(pid, :owner)
       {:ok, true}
     end
 
+    @impl true
     def revoke_session(pid, id, now) do
       fault!(pid, :revoke)
 

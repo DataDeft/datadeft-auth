@@ -61,7 +61,7 @@ defmodule DatadeftAuth.MagicLink.Service.Flow do
 
   @enforce_keys [:lookup_key, :cookie_keys, :versions, :io, :policy]
   defstruct [:lookup_key, :cookie_keys, :versions, :io, :policy]
-  @opaque t :: %__MODULE__{}
+  @type t :: %__MODULE__{}
   @type reason :: :magic_link_unavailable | :bad_request | :unavailable | :internal
   @type failure :: {:error, reason()}
   @type dependencies :: %{
@@ -248,12 +248,13 @@ defmodule DatadeftAuth.MagicLink.Service.Flow do
         end
 
       {:error, :session_conflict} when remaining_replans > 0 ->
-        with {:ok, session_id, attempt_id, session_cookie} <-
-               plan_session(service, country, command.now_unix) do
-          next = %{command | session_id: session_id, attempt_id: attempt_id}
-          submit(service, state, country, next, session_cookie, remaining_replans - 1)
-        else
-          error -> flow_error(error)
+        case plan_session(service, country, command.now_unix) do
+          {:ok, session_id, attempt_id, session_cookie} ->
+            next = %{command | session_id: session_id, attempt_id: attempt_id}
+            submit(service, state, country, next, session_cookie, remaining_replans - 1)
+
+          error ->
+            flow_error(error)
         end
 
       {:error, conflict} when conflict in [:session_conflict, :user_conflict] ->

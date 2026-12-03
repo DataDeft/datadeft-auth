@@ -17,7 +17,7 @@ defmodule DatadeftAuth.MagicLink.Core.ConfirmCookie do
     @moduledoc false
     @enforce_keys [:cookie, :nonce]
     defstruct [:cookie, :nonce]
-    @opaque t :: %__MODULE__{cookie: binary(), nonce: binary()}
+    @type t :: %__MODULE__{cookie: binary(), nonce: binary()}
   end
 
   @enforce_keys [:selector, :verifier, :account, :expires_at_unix, :nonce]

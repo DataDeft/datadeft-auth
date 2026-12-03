@@ -25,7 +25,7 @@ defmodule DatadeftAuth.MagicLink.Service.Request do
 
   @enforce_keys [:lookup_key, :versions, :io, :ttl, :buckets, :locales]
   defstruct [:lookup_key, :versions, :io, :ttl, :buckets, :locales]
-  @opaque t :: %__MODULE__{}
+  @type t :: %__MODULE__{}
   @type throttle :: :email_short_window | :email_daily | :outbox_hourly | :outbox_daily
   @type dependency :: {module(), term()}
   @type dependencies :: %{

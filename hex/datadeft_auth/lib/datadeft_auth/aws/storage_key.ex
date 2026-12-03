@@ -9,7 +9,7 @@ defmodule DatadeftAuth.AWS.StorageKey do
   @enforce_keys [:bytes]
   defstruct [:bytes]
 
-  @opaque t :: %__MODULE__{bytes: binary()}
+  @type t :: %__MODULE__{bytes: binary()}
   @domain "magic-link-aws-storage-v1"
 
   @spec new(term()) :: {:ok, t()} | {:error, :bad_key_length}

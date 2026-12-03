@@ -5,6 +5,7 @@ defmodule DatadeftAuth.AWS.SESTest do
   alias DatadeftAuth.AWS.SES.Rendered
   alias DatadeftAuth.MagicLink.Core.{Email, Token}
   alias DatadeftAuth.MagicLink.Service.Mail
+  alias DatadeftAuth.Test.AwsCredentials
 
   test "the SES v2 payload uses the injected renderer and configuration-only reply-to" do
     transport = fn url, headers, body ->
@@ -96,7 +97,7 @@ defmodule DatadeftAuth.AWS.SESTest do
 
   defp client(transport) do
     {:ok, client} =
-      Client.new("eu-central-1", DatadeftAuth.Test.AwsCredentials.start(),
+      Client.new("eu-central-1", AwsCredentials.start(),
         transport: transport,
         clock: fn -> ~U[2026-07-09 12:00:00Z] end
       )
