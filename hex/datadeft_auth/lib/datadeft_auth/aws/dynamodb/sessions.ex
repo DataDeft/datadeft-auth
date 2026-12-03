@@ -7,9 +7,9 @@ defmodule DatadeftAuth.AWS.DynamoDB.Sessions do
   @u64_max 18_446_744_073_709_551_615
 
   def find(store, %SessionId{} = id, now) when is_integer(now) and now in 0..@u64_max do
-    with {:ok, item, _} <- Rotation.get_with_fallback(store, &key(&1, id)) do
-      if is_nil(item), do: {:ok, nil}, else: live_record(item, id, now)
-    else
+    case Rotation.get_with_fallback(store, &key(&1, id)) do
+      {:ok, nil, _} -> {:ok, nil}
+      {:ok, item, _} -> live_record(item, id, now)
       {:error, :unavailable} = error -> error
       _ -> {:error, :internal}
     end

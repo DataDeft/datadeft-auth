@@ -3,8 +3,10 @@ defmodule DatadeftAuth.PoW.PlugTest do
   import Plug.Conn
   import Plug.Test, only: [conn: 2, conn: 3]
 
-  alias DatadeftAuth.PoW.{Plug, Policy, ProofCookie, Secret}
+  alias DatadeftAuth.PoW.{Flow, Plug, Policy, ProofCookie, Secret}
   alias DatadeftAuth.Token.Keyring
+  # `Plug` above is the PoW plug.
+  alias Elixir.Plug.Parsers
 
   @origin "https://login.example.test"
   @time 1_783_598_400_000
@@ -73,7 +75,7 @@ defmodule DatadeftAuth.PoW.PlugTest do
 
     previous = Plug.create(post("/auth/pow/create", "{}"), old_config)
     current = Plug.create(post("/auth/pow/create", "{}"), config)
-    {:ok, challenge} = DatadeftAuth.PoW.Flow.create(active, policy, @time, entropy)
+    {:ok, challenge} = Flow.create(active, policy, @time, entropy)
     assert Jason.decode!(current.resp_body) == challenge
     refute Jason.decode!(previous.resp_body)["tag"] == challenge["tag"]
 
@@ -121,10 +123,10 @@ defmodule DatadeftAuth.PoW.PlugTest do
   end
 
   test "both body-reading routes refuse already-parsed bodies as a mount error", %{config: config} do
-    parsers = Elixir.Plug.Parsers.init(parsers: [:json], json_decoder: Jason)
+    parsers = Parsers.init(parsers: [:json], json_decoder: Jason)
 
     for {route, handler} <- [{"create", &Plug.create/2}, {"validate", &Plug.validate/2}] do
-      parsed = Elixir.Plug.Parsers.call(post("/auth/pow/" <> route, "{}"), parsers)
+      parsed = Parsers.call(post("/auth/pow/" <> route, "{}"), parsers)
       response = handler.(parsed, config)
 
       assert {response.status, response.resp_body} == {503, @unavailable}
@@ -139,12 +141,12 @@ defmodule DatadeftAuth.PoW.PlugTest do
   test "a missing content type stays a shape error behind a pass-through parser", %{
     config: config
   } do
-    parsers = Elixir.Plug.Parsers.init(parsers: [:json], pass: ["*/*"], json_decoder: Jason)
+    parsers = Parsers.init(parsers: [:json], pass: ["*/*"], json_decoder: Jason)
 
     untyped =
       conn(:post, "/auth/pow/create", "{}")
       |> put_req_header("origin", @origin)
-      |> Elixir.Plug.Parsers.call(parsers)
+      |> Parsers.call(parsers)
 
     response = Plug.create(untyped, config)
     assert response.status == 400

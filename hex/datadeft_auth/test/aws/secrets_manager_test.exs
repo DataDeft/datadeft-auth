@@ -3,6 +3,7 @@ defmodule DatadeftAuth.AWS.SecretsManagerTest do
 
   alias DatadeftAuth.AWS.{AuthSecrets, Client, SecretsManager}
   alias DatadeftAuth.PoW.ProofCookie
+  alias DatadeftAuth.Test.AwsCredentials
   alias DatadeftAuth.Token.Keyring
 
   @now 1_783_598_400
@@ -152,7 +153,7 @@ defmodule DatadeftAuth.AWS.SecretsManagerTest do
     end
 
     {:ok, client} =
-      Client.new("eu-central-1", DatadeftAuth.Test.AwsCredentials.start(),
+      Client.new("eu-central-1", AwsCredentials.start(),
         transport: transport,
         clock: fn -> ~U[2026-07-09 12:00:00Z] end
       )

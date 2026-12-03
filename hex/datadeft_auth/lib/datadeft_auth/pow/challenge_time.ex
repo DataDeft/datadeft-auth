@@ -4,20 +4,22 @@ defmodule DatadeftAuth.PoW.ChallengeTime do
   @rfc3339 ~r/\A([0-9]{4}-[0-9]{2}-[0-9]{2}).([0-9]{2}:[0-9]{2}):([0-9]{2})(?:\.([0-9]+))?([Zz]|[+-][0-9]{2}:[0-9]{2})\z/s
 
   def format(now_ms) do
-    with {:ok, utc} <- DateTime.from_unix(div(now_ms, 1_000)) do
-      time = DateTime.to_iso8601(utc)
-      <<date_time::binary-size(19), "Z">> = time
+    case DateTime.from_unix(div(now_ms, 1_000)) do
+      {:ok, utc} ->
+        time = DateTime.to_iso8601(utc)
+        <<date_time::binary-size(19), "Z">> = time
 
-      fraction =
-        now_ms
-        |> rem(1_000)
-        |> Integer.to_string()
-        |> String.pad_leading(3, "0")
-        |> String.trim_trailing("0")
+        fraction =
+          now_ms
+          |> rem(1_000)
+          |> Integer.to_string()
+          |> String.pad_leading(3, "0")
+          |> String.trim_trailing("0")
 
-      {:ok, date_time <> suffix(fraction)}
-    else
-      _ -> {:error, :invalid_timestamp}
+        {:ok, date_time <> suffix(fraction)}
+
+      _ ->
+        {:error, :invalid_timestamp}
     end
   end
 

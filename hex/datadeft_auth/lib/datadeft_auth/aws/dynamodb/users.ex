@@ -9,13 +9,9 @@ defmodule DatadeftAuth.AWS.DynamoDB.Users do
   alias DatadeftAuth.MagicLink.Service.UserId
 
   def find(store, email) do
-    with {:ok, lookup, migrate?} <-
-           Rotation.get_with_fallback(store, &Keys.user_email(&1, email)) do
-      case lookup do
-        nil -> {:ok, nil}
-        item -> read_and_migrate(store, email, item, migrate?)
-      end
-    else
+    case Rotation.get_with_fallback(store, &Keys.user_email(&1, email)) do
+      {:ok, nil, _} -> {:ok, nil}
+      {:ok, item, migrate?} -> read_and_migrate(store, email, item, migrate?)
       {:error, :unavailable} -> {:error, :unavailable}
       _ -> {:error, :internal}
     end

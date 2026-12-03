@@ -6,7 +6,7 @@ defmodule DatadeftAuth.AWS.Client do
   (SSO profile or instance role). The client never follows redirects or
   rewrites ambiguous requests.
   """
-  alias DatadeftAuth.AWS.{CredentialSource, Credentials, HTTPS, Region}
+  alias DatadeftAuth.AWS.{Credentials, CredentialSource, HTTPS, Region}
 
   @enforce_keys [:region, :source, :transport, :clock]
   defstruct @enforce_keys

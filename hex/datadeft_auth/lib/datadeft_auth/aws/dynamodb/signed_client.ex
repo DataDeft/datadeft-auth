@@ -24,26 +24,24 @@ defmodule DatadeftAuth.AWS.DynamoDB.SignedClient do
   def request(_, _, _), do: {:error, :internal}
 
   defp decode_error(operation, body, headers) do
-    with {:ok, payload} <- Client.decode_map(body) do
-      case Client.error_code(payload, headers) do
-        code when code in ["ConditionalCheckFailed", "ConditionalCheckFailedException"] ->
-          {:error, :conditional_write_failed}
-
-        "TransactionCanceledException" when operation == "TransactWriteItems" ->
-          cancellation(payload["CancellationReasons"])
-
-        code
-        when operation == "TransactWriteItems" and
-               code in ["IdempotentParameterMismatchException", "ValidationException"] ->
-          {:error, :internal}
-
-        _ ->
-          {:error, :unavailable}
-      end
-    else
+    case Client.decode_map(body) do
+      {:ok, payload} -> classify_error(operation, payload, Client.error_code(payload, headers))
       _ -> {:error, :unavailable}
     end
   end
+
+  defp classify_error(_, _, code)
+       when code in ["ConditionalCheckFailed", "ConditionalCheckFailedException"],
+       do: {:error, :conditional_write_failed}
+
+  defp classify_error("TransactWriteItems", payload, "TransactionCanceledException"),
+    do: cancellation(payload["CancellationReasons"])
+
+  defp classify_error("TransactWriteItems", _, code)
+       when code in ["IdempotentParameterMismatchException", "ValidationException"],
+       do: {:error, :internal}
+
+  defp classify_error(_, _, _), do: {:error, :unavailable}
 
   defp cancellation(reasons) when is_list(reasons) and length(reasons) <= 100,
     do: {:error, {:transaction_canceled, Enum.map(reasons, &reason/1)}}

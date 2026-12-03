@@ -41,9 +41,8 @@ defmodule DatadeftAuth.AWS.DynamoDB.Items do
   def saturating_add(left, right), do: min(left + right, @u64_max)
 
   def required_string(item, name) do
-    with {:ok, value} when not is_nil(value) <- optional_string(item, name) do
-      {:ok, value}
-    else
+    case optional_string(item, name) do
+      {:ok, value} when not is_nil(value) -> {:ok, value}
       _ -> {:error, :internal}
     end
   end
@@ -72,9 +71,8 @@ defmodule DatadeftAuth.AWS.DynamoDB.Items do
   end
 
   def required_u64(item, name) do
-    with {:ok, value} when not is_nil(value) <- optional_u64(item, name) do
-      {:ok, value}
-    else
+    case optional_u64(item, name) do
+      {:ok, value} when not is_nil(value) -> {:ok, value}
       _ -> {:error, :internal}
     end
   end
