@@ -330,6 +330,14 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
 
       assert {:ok, %{access_key_id: "LegacyKey"}} = CredentialSource.fetch(start_sso(dir, http))
 
+      cache(dir, key, %{
+        "accessToken" => "legacy",
+        "expiresAt" => iso(@now + 3_600),
+        "refreshToken" => "ignored",
+        "clientId" => "id",
+        "clientSecret" => "secret"
+      })
+
       assert {:ok, profile} = SSOProfile.resolve(dir, "dev")
 
       reject = fn method, _url, _, _, _ ->
