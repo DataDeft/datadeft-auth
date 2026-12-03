@@ -18,15 +18,9 @@ if Code.ensure_loaded?(Plug.Conn) do
     def cookie(conn, name) do
       fields = get_req_header(conn, "cookie")
 
-      if length(fields) <= @max_cookie_fields and
-           Enum.reduce(fields, 0, &(byte_size(&1) + &2)) <= @max_cookie_bytes do
-        fields
-        |> Enum.flat_map(&:binary.split(&1, ";", [:global]))
-        |> select_pairs(name, nil)
-        |> case do
-          value when is_binary(value) -> {:ok, value}
-          _ -> {:error, :invalid_cookie}
-        end
+      if cookie_headers_within_limits?(fields) do
+        pairs = Enum.flat_map(fields, &:binary.split(&1, ";", [:global]))
+        find_unique_cookie(pairs, name, nil)
       else
         {:error, :invalid_cookie}
       end
@@ -37,20 +31,32 @@ if Code.ensure_loaded?(Plug.Conn) do
 
     def cookie_value?(_), do: false
 
-    defp select_pairs([], _, selected), do: selected
+    defp cookie_headers_within_limits?(fields) do
+      length(fields) <= @max_cookie_fields and
+        Enum.reduce(fields, 0, fn field, bytes -> bytes + byte_size(field) end) <=
+          @max_cookie_bytes
+    end
 
-    defp select_pairs([pair | rest], name, selected) do
+    defp find_unique_cookie([], _, nil), do: {:error, :invalid_cookie}
+    defp find_unique_cookie([], _, value), do: {:ok, value}
+
+    defp find_unique_cookie([pair | rest], name, selected) do
       # Rust trims SP and HTAB on the whole pair but not on either side of '='.
       pair = trim_ows(pair)
 
       case :binary.split(pair, "=") do
-        [^name, value] ->
-          if is_nil(selected) and cookie_value?(value),
-            do: select_pairs(rest, name, value),
-            else: :invalid
+        [^name, value] when is_nil(selected) ->
+          if cookie_value?(value) do
+            find_unique_cookie(rest, name, value)
+          else
+            {:error, :invalid_cookie}
+          end
+
+        [^name, _] ->
+          {:error, :invalid_cookie}
 
         _ ->
-          select_pairs(rest, name, selected)
+          find_unique_cookie(rest, name, selected)
       end
     end
 
@@ -66,26 +72,31 @@ if Code.ensure_loaded?(Plug.Conn) do
     # without one, and that is the client's shape error, not a mount error.
     def bounded_body(conn, allowed, cap) do
       with {:ok, mime} <- content_type(conn, allowed),
-           :ok <- unparsed(conn),
+           :ok <- require_unparsed_body(conn),
            :ok <- content_length(conn, cap) do
-        case read_body(conn,
-               length: cap + 1,
-               read_length: cap + 1,
-               read_timeout: 5_000
-             ) do
-          {:ok, body, next} when byte_size(body) in 1..cap//1 -> {:ok, body, next, mime}
-          {:ok, "", next} -> {:error, :bad_request, next}
-          {status, _, next} when status in [:ok, :more] -> {:error, :payload_too_large, next}
-          {:error, _} -> {:error, :bad_request, conn}
-        end
+        read_bounded_body(conn, mime, cap)
       else
         {:error, reason} -> {:error, reason, conn}
       end
     end
 
+    defp read_bounded_body(conn, mime, cap) do
+      # Read one extra byte to distinguish a full-sized body from an oversized one.
+      read_limit = cap + 1
+
+      case read_body(conn, length: read_limit, read_length: read_limit, read_timeout: 5_000) do
+        {:ok, body, next} when byte_size(body) in 1..cap//1 -> {:ok, body, next, mime}
+        {:ok, "", next} -> {:error, :bad_request, next}
+        {status, _, next} when status in [:ok, :more] -> {:error, :payload_too_large, next}
+        {:error, _} -> {:error, :bad_request, conn}
+      end
+    end
+
     # Never use a pre-parsed map: the original size and duplicate fields are lost.
-    defp unparsed(%{body_params: %Plug.Conn.Unfetched{aspect: :body_params}}), do: :ok
-    defp unparsed(_), do: {:error, :body_already_parsed}
+    defp require_unparsed_body(%{body_params: %Plug.Conn.Unfetched{aspect: :body_params}}),
+      do: :ok
+
+    defp require_unparsed_body(_), do: {:error, :body_already_parsed}
 
     defp content_type(conn, allowed) do
       case get_req_header(conn, "content-type") do

@@ -138,6 +138,27 @@ defmodule DatadeftAuth.PoW.PlugTest do
     end
   end
 
+  test "JSON POST refusals keep the connection from the point of failure", %{config: config} do
+    for {route, handler} <- [{"create", &Plug.create/2}, {"validate", &Plug.validate/2}] do
+      path = "/auth/pow/" <> route
+      oversized = String.duplicate(" ", 1025) <> "tail"
+
+      for {origin, body, unread} <- [
+            {"https://elsewhere.example.test", "{}", "{}"},
+            {@origin, "{", ""},
+            {@origin, oversized, "tail"}
+          ] do
+        request = put_req_header(post(path, body), "origin", origin)
+        response = handler.(request, config)
+
+        assert response.status == 400
+        assert response.halted
+        assert response.private[:datadeft_auth_reason] == "pow_bad_request"
+        assert {:ok, ^unread, _conn} = read_body(response)
+      end
+    end
+  end
+
   test "a missing content type stays a shape error behind a pass-through parser", %{
     config: config
   } do
@@ -191,6 +212,32 @@ defmodule DatadeftAuth.PoW.PlugTest do
                insecure_local: true,
                same_site: :none
              )
+  end
+
+  test "cookie paths are bounded and used verbatim in the response", %{
+    keys: {secret, policy, ring},
+    store: store
+  } do
+    configure = fn path ->
+      Plug.new(@origin, secret, policy, ring, {__MODULE__, store}, cookie_path: path)
+    end
+
+    for path <- ["/", "/auth//pow", "/" <> String.duplicate("x", 127)] do
+      assert {:ok, config} = configure.(path)
+      response = conn(:get, "/gated") |> Plug.clear(config)
+
+      assert get_resp_header(response, "set-cookie") == [
+               "dd_pow=; Path=#{path}; HttpOnly; Secure; SameSite=Lax; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT"
+             ]
+    end
+
+    for path <- [nil, "", "auth/pow", "/" <> String.duplicate("x", 128)] do
+      assert configure.(path) == {:error, :invalid_config}
+    end
+
+    for char <- ["?", "#", "%", "\\", ",", ";", " ", "\t", "\r", "\n", <<0>>, "é"] do
+      assert configure.("/auth" <> char <> "pow") == {:error, :invalid_config}
+    end
   end
 
   def spend(store, _, _, _, _) do

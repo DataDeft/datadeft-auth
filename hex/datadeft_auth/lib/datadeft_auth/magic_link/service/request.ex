@@ -132,21 +132,22 @@ defmodule DatadeftAuth.MagicLink.Service.Request do
 
   defp persist_then_deliver(%{repository: repo, outbox: outbox}, record, mail) do
     case Dependency.call(repo, :put_magic_link_if_absent, [record]) do
+      :ok -> enqueue_mail(outbox, mail)
+      {:error, reason} -> Dependency.error(reason)
+      _ -> {:error, :internal}
+    end
+  end
+
+  defp enqueue_mail(outbox, mail) do
+    case Dependency.call(outbox, :enqueue_magic_link, [mail]) do
       :ok ->
-        case Dependency.call(outbox, :enqueue_magic_link, [mail]) do
-          :ok ->
-            {:ok, :sent}
-
-          {:error, reason} ->
-            with {:error, :unavailable} <- Dependency.error(reason),
-                 do: {:error, :outbox_unavailable}
-
-          _ ->
-            {:error, :internal}
-        end
+        {:ok, :sent}
 
       {:error, reason} ->
-        Dependency.error(reason)
+        case Dependency.error(reason) do
+          {:error, :unavailable} -> {:error, :outbox_unavailable}
+          error -> error
+        end
 
       _ ->
         {:error, :internal}

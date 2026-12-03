@@ -8,6 +8,7 @@ defmodule DatadeftAuth.AWS.CredentialSource.InstanceRole do
 
   @ecs "http://169.254.170.2"
   @imds "http://169.254.169.254"
+  @credentials_path "/latest/meta-data/iam/security-credentials/"
   @timeout 2_000
   @path ~r/\A\/[\x21-\x7e]{0,1023}\z/
   @role ~r/\A[\w+=,.@-]{1,128}\z/
@@ -50,23 +51,33 @@ defmodule DatadeftAuth.AWS.CredentialSource.InstanceRole do
   @spec fetch_ec2(function()) ::
           {:ok, Credentials.t(), non_neg_integer()} | {:error, :unavailable}
   def fetch_ec2(http) do
-    with {:ok, 200, _, token} <-
-           http.(
-             :put,
-             @imds <> "/latest/api/token",
-             [{"x-aws-ec2-metadata-token-ttl-seconds", "21600"}],
-             "",
-             @timeout
-           ),
-         true <- Regex.match?(@imds_token, token),
-         auth = [{"x-aws-ec2-metadata-token", token}],
-         base = @imds <> "/latest/meta-data/iam/security-credentials/",
-         {:ok, 200, _, roles} <- http.(:get, base, auth, "", @timeout),
+    with {:ok, token} <- fetch_token(http),
+         {:ok, roles} <- metadata_get(http, @credentials_path, token),
          {:ok, role} <- first_role(roles),
-         {:ok, 200, _, body} <- http.(:get, base <> role, auth, "", @timeout),
+         {:ok, body} <- metadata_get(http, @credentials_path <> role, token),
          {:ok, %{"Code" => "Success"} = document} <- Jason.decode(body) do
       credentials(document)
     else
+      _ -> {:error, :unavailable}
+    end
+  end
+
+  defp fetch_token(http) do
+    headers = [{"x-aws-ec2-metadata-token-ttl-seconds", "21600"}]
+
+    with {:ok, 200, _, token} <- http.(:put, @imds <> "/latest/api/token", headers, "", @timeout),
+         true <- Regex.match?(@imds_token, token) do
+      {:ok, token}
+    else
+      _ -> {:error, :unavailable}
+    end
+  end
+
+  defp metadata_get(http, path, token) do
+    headers = [{"x-aws-ec2-metadata-token", token}]
+
+    case http.(:get, @imds <> path, headers, "", @timeout) do
+      {:ok, 200, _, body} -> {:ok, body}
       _ -> {:error, :unavailable}
     end
   end

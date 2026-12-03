@@ -102,7 +102,11 @@ defmodule DatadeftAuth.AWS.SecretsManagerTest do
             | "session_cookie_root_b64" =>
                 String.trim_trailing(doc["session_cookie_root_b64"], "=")
           },
+          %{doc | "storage_hmac_b64" => Base.encode64(:binary.copy(<<12>>, 31))},
+          %{doc | "storage_hmac_b64" => String.duplicate("A", 42) <> "B="},
           Map.delete(doc, "pow_proof_cookie_root_b64"),
+          Map.delete(doc, "mint_until_unix"),
+          %{doc | "mint_until_unix" => 0},
           %{doc | "verify_until_unix" => @now + 123},
           %{doc | "kid" => "longer-than-twelve"}
         ] do
@@ -119,6 +123,34 @@ defmodule DatadeftAuth.AWS.SecretsManagerTest do
     assert unchanged.previous_lookup_hmac_key == nil
     assert unchanged.previous_storage_hmac_key == nil
     assert unchanged.previous_pow_challenge_secret == nil
+
+    # Keyring never sees the previous mint time, so this is its only window check.
+    previous = %{
+      document("previous", 31)
+      | "mint_until_unix" => @now + 50,
+        "verify_until_unix" => @now + 10
+    }
+
+    assert {:error, :internal} =
+             AuthSecrets.from_json(Jason.encode!(doc), Jason.encode!(previous))
+  end
+
+  test "accepts a document at the size limit and rejects one byte more" do
+    json = Jason.encode!(document("active", 11))
+    at_limit = json <> :binary.copy(" ", 65_536 - byte_size(json))
+
+    assert {:ok, _} = AuthSecrets.from_json(at_limit)
+    assert {:error, :internal} = AuthSecrets.from_json(at_limit <> " ")
+  end
+
+  test "rejects identical known duplicates and ignores unknown duplicates" do
+    json = Jason.encode!(document("active", 11))
+    repeated_kid = String.replace_prefix(json, "{", ~s({"kid":"active",))
+    assert {:error, :internal} = AuthSecrets.from_json(repeated_kid)
+
+    repeated_app_field = String.replace_prefix(json, "{", ~s({"app_field":null,))
+    assert {:ok, expected} = AuthSecrets.from_json(json)
+    assert AuthSecrets.from_json(repeated_app_field) == {:ok, expected}
   end
 
   defp document(kid, byte) do

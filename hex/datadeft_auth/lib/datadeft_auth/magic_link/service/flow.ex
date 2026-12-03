@@ -71,6 +71,8 @@ defmodule DatadeftAuth.MagicLink.Service.Flow do
         }
   @u64_max 18_446_744_073_709_551_615
   @u32_max 4_294_967_295
+  @max_commit_attempts 3
+  @max_conflict_replans 2
   @defaults [
     previous_lookup_key: nil,
     country_policy: :exact,
@@ -213,7 +215,7 @@ defmodule DatadeftAuth.MagicLink.Service.Flow do
         session_expires_at_unix: now + service.policy.session_absolute
       }
 
-      submit(service, state, country, command, session_cookie, 2)
+      submit(service, state, country, command, session_cookie, @max_conflict_replans)
     else
       error -> flow_error(error)
     end
@@ -225,7 +227,7 @@ defmodule DatadeftAuth.MagicLink.Service.Flow do
   def temporary_state_action(_), do: :clear
 
   defp submit(service, state, country, command, cookie, remaining_replans) do
-    case commit(service, command, 3) do
+    case commit_with_replay(service, command, @max_commit_attempts) do
       :ok ->
         {branch, user_id} = command.user
 
@@ -251,6 +253,7 @@ defmodule DatadeftAuth.MagicLink.Service.Flow do
         case plan_session(service, country, command.now_unix) do
           {:ok, session_id, attempt_id, session_cookie} ->
             next = %{command | session_id: session_id, attempt_id: attempt_id}
+
             submit(service, state, country, next, session_cookie, remaining_replans - 1)
 
           error ->
@@ -271,10 +274,11 @@ defmodule DatadeftAuth.MagicLink.Service.Flow do
     end
   end
 
-  defp commit(%{io: %{repository: repo}} = service, command, remaining_attempts) do
+  # A typed outage may have committed. Replay the same command and attempt ID.
+  defp commit_with_replay(%{io: %{repository: repo}} = service, command, remaining_attempts) do
     case Dependency.call(repo, :commit_magic_link_authentication, [command]) do
       {:error, :unavailable} when remaining_attempts > 1 ->
-        commit(service, command, remaining_attempts - 1)
+        commit_with_replay(service, command, remaining_attempts - 1)
 
       result ->
         result
@@ -329,15 +333,18 @@ defmodule DatadeftAuth.MagicLink.Service.Flow do
     with {:ok, verifier} <- Lookup.verifier(service.lookup_key, token),
          {:ok, row} <- read_challenge(service, selector) do
       if is_nil(row) and not is_nil(service.policy.previous_lookup_key) do
-        previous = service.policy.previous_lookup_key
-
-        with {:ok, selector} <- Lookup.selector(previous, token),
-             {:ok, verifier} <- Lookup.verifier(previous, token),
-             {:ok, row} <- read_challenge(service, selector),
-             do: {:ok, selector, verifier, row}
+        previous_landing_candidate(service, token)
       else
         {:ok, selector, verifier, row}
       end
+    end
+  end
+
+  defp previous_landing_candidate(%{policy: %{previous_lookup_key: key}} = service, token) do
+    with {:ok, selector} <- Lookup.selector(key, token),
+         {:ok, verifier} <- Lookup.verifier(key, token),
+         {:ok, row} <- read_challenge(service, selector) do
+      {:ok, selector, verifier, row}
     end
   end
 

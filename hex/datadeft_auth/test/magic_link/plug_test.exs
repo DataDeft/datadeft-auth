@@ -181,7 +181,10 @@ defmodule DatadeftAuth.MagicLink.PlugTest do
           {"application/json",
            ~s({"email":"other@example.test",) <>
              binary_part(@request_body, 1, byte_size(@request_body) - 1)},
-          {"application/json", String.replace_suffix(@request_body, "}", ~s(,"extra":true}))}
+          {"application/json", String.replace_suffix(@request_body, "}", ~s(,"extra":true}))},
+          {"application/json", String.replace_suffix(@request_body, "}", ~s(,"locale":false}))},
+          {"application/json",
+           String.replace_suffix(@request_body, "}", ~s(,"locale":null,"extra":true}))}
         ] do
       response =
         conn(:post, "/auth/magic-link/request", body)
@@ -221,6 +224,31 @@ defmodule DatadeftAuth.MagicLink.PlugTest do
     assert get_resp_header(failed, "cache-control") == ["no-store"]
     assert is_binary(failed.private.datadeft_auth_reason)
     refute failed.resp_body =~ failed.private.datadeft_auth_reason
+  end
+
+  test "request decoding rejects wrongly typed fields before the service" do
+    for body <- [
+          ~s({"email":1,"terms_accepted":true,"privacy_accepted":true}),
+          ~s({"email":"alice@example.test","terms_accepted":"yes","privacy_accepted":true}),
+          ~s({"email":"alice@example.test","terms_accepted":true,"privacy_accepted":"yes"})
+        ] do
+      assert {:error, :bad_request, _} =
+               Web.Input.request_body(json(:post, "/auth/magic-link/request", body))
+    end
+  end
+
+  test "request accepts a null or string locale", %{web: web} do
+    for {json_locale, locale} <- [{"null", nil}, {~s("de-AT"), "de-AT"}] do
+      body = String.replace_suffix(@request_body, "}", ~s(,"locale":#{json_locale}}))
+      request = json(:post, "/auth/magic-link/request", body)
+
+      assert {:ok, {"alice@example.test", true, true, ^locale}, _} =
+               Web.Input.request_body(request)
+
+      response = Web.request(request, web)
+      assert {response.status, response.resp_body} == {200, ~s({"status":"ok"})}
+      assert_received {:mail, _}
+    end
   end
 
   test "open is scanner-safe and non-reflective; flow state checks fetch site and duplicate cookies",

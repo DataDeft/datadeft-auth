@@ -35,12 +35,17 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
       assert credentials.session_token == "token-Ec2Key"
       refute inspect(credentials) =~ "Ec2Key"
 
-      assert_received {:http, :put, _, %{"x-aws-ec2-metadata-token-ttl-seconds" => "21600"},
-                       2_000}
+      token_path = @imds <> "/latest/api/token"
+      role_path = @imds <> "/latest/meta-data/iam/security-credentials/"
+      auth = %{"x-aws-ec2-metadata-token" => "imds-session-token"}
 
-      for _ <- 1..2 do
-        assert_received {:http, :get, _, %{"x-aws-ec2-metadata-token" => "imds-session-token"},
-                         2_000}
+      for {method, url, headers} <- [
+            {:put, token_path, %{"x-aws-ec2-metadata-token-ttl-seconds" => "21600"}},
+            {:get, role_path, auth},
+            {:get, role_path <> "app-role", auth}
+          ] do
+        assert_received {:http, actual_method, actual_url, actual_headers, 2_000}
+        assert {actual_method, actual_url, actual_headers} == {method, url, headers}
       end
 
       refute_received {:http, _, _, _, _}
@@ -52,10 +57,16 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
       assert expires == @now + 3_600
     end
 
-    test "a failed IMDSv2 token request stops there: no IMDSv1 request is ever made" do
+    test "a failed IMDSv2 token request or invalid token stops before any GET" do
       test = self()
 
-      for answer <- [{:ok, 403, [], ""}, {:ok, 404, [], ""}, {:error, :timeout}] do
+      for answer <- [
+            {:ok, 403, [], ""},
+            {:ok, 404, [], ""},
+            {:error, :timeout},
+            {:ok, 200, [], ""},
+            {:ok, 200, [], "invalid\r\ntoken"}
+          ] do
         http = fn method, url, _, _, _ ->
           send(test, {:http, method, url})
           answer
@@ -64,8 +75,27 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
         name = start_source(source: :ec2_instance_profile, http: http)
         assert {:error, :unavailable} = CredentialSource.fetch(name)
         assert_received {:http, :put, @imds <> "/latest/api/token"}
-        refute_received {:http, :get, _}
+        refute_received {:http, _, _}
       end
+    end
+
+    test "a failed IMDSv2 role lookup stops before the credentials request" do
+      test = self()
+
+      http = fn method, url, _, _, _ ->
+        send(test, {:http, method, url})
+
+        case method do
+          :put -> {:ok, 200, [], "imds-session-token"}
+          :get -> {:ok, 403, [], "app-role"}
+        end
+      end
+
+      name = start_source(source: :ec2_instance_profile, http: http)
+      assert {:error, :unavailable} = CredentialSource.fetch(name)
+      assert_received {:http, :put, @imds <> "/latest/api/token"}
+      assert_received {:http, :get, @imds <> "/latest/meta-data/iam/security-credentials/"}
+      refute_received {:http, _, _}
     end
 
     test "ECS uses the agent path and never falls back to the EC2 host role" do
@@ -350,6 +380,25 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
 
       cache(dir, key, %{
         "accessToken" => "legacy",
+        "expiresAt" => iso(@now + 3_600),
+        "refreshToken" => "ignored",
+        "clientId" => "id",
+        "clientSecret" => "secret"
+      })
+
+      assert {:ok, profile} = SSOProfile.resolve(dir, "dev")
+
+      reject = fn method, _url, _, _, _ ->
+        send(test, {:legacy_request, method})
+        {:ok, 401, [], "{}"}
+      end
+
+      assert {:error, :sso_login_required} = SSOProfile.fetch(profile, reject, fn -> @now end)
+      assert_received {:legacy_request, :get}
+      refute_received {:legacy_request, _}
+
+      cache(dir, key, %{
+        "accessToken" => "legacy",
         "expiresAt" => iso(@now - 10),
         "refreshToken" => "ignored",
         "clientId" => "id",
@@ -481,23 +530,40 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
 
       assert {:ok, %{access_key_id: "RetriedKey"}} = CredentialSource.fetch(start_sso(dir, http))
 
-      cache(dir, "corp", revoked)
-
+      assert {:ok, profile} = SSOProfile.resolve(dir, "dev")
       test = self()
 
-      http = fn
-        :get, @portal, _, _, _ ->
-          send(test, :portal) && {:ok, 403, [], "{}"}
+      for rejected_retry <- [{:ok, 403, [], "{}"}, {:error, :timeout}] do
+        cache(dir, "corp", revoked)
 
-        :post, @oidc, _, _, _ ->
-          {:ok, 200, [], ~s({"accessToken":"also-denied","expiresIn":3600})}
+        http = fn
+          :get, @portal, [{"x-amz-sso_bearer_token", "revoked"}], _, _ ->
+            send(test, {:recovery, :first_portal})
+            {:ok, 403, [], "{}"}
+
+          :post, @oidc, _, _, _ ->
+            send(test, {:recovery, :refresh})
+            {:ok, 200, [], ~s({"accessToken":"renewed","expiresIn":3600})}
+
+          :get, @portal, [{"x-amz-sso_bearer_token", "renewed"}], _, _ ->
+            send(test, {:recovery, :retry_portal})
+            rejected_retry
+        end
+
+        assert {:error, :sso_login_required} = SSOProfile.fetch(profile, http, fn -> @now end)
+
+        for stage <- [:first_portal, :refresh, :retry_portal] do
+          assert_received {:recovery, actual}
+          assert actual == stage
+        end
+
+        refute_received {:recovery, _}
       end
+    end
 
-      name = start_sso(dir, http)
-      assert {:error, :unavailable} = CredentialSource.fetch(name)
-      assert_received :portal
-      assert_received :portal
-      refute_received :portal
+    test "the default profile can be written as [profile default]", %{tmp_dir: dir} do
+      config(dir, String.replace(session_profile(), "[profile dev]", "[profile default]"))
+      assert {:ok, %{role: "Developer"}} = SSOProfile.resolve(dir, "default")
     end
 
     test "profiles that hold or derive keys any other way are refused at start", %{tmp_dir: dir} do
