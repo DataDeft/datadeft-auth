@@ -17,7 +17,7 @@ run = "mix test --warnings-as-errors"
 [tasks.dialyzer]
 description = "Analyze the Elixir library with OTP Dialyzer (fails on any warning)"
 depends = ["deps"]
-run = "sh scripts/dialyzer.sh"
+run = "bun ../../scripts/elixir-dialyzer.ts"
 
 [tasks.compatibility-test]
 description = "Run repository vectors (DD_AUTH_COMPATIBILITY_DIR required)"
@@ -29,4 +29,4 @@ run = "mix test --warnings-as-errors --only dynamodb"
 
 [tasks.verify]
 description = "Check formatting, compilation and Elixir tests"
-run = "sh scripts/verify.sh"
+run = "bun ../../scripts/elixir-verify.ts"

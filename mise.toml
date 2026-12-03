@@ -71,7 +71,7 @@ tla spec/tla/Liveness.tla --check-liveness
 
 [tasks.dynamodb-local-test]
 description = "Rust integration tests against a ready DynamoDB Local (needs Docker)"
-run = "bash hex/datadeft_auth/scripts/dynamodb_compatibility.sh rust"
+run = "bun scripts/dynamodb-compatibility.ts rust"
 
 [tasks.fuzz]
 description = "Fuzz every untrusted-input parser for 60 s each (cargo-fuzz, nightly)"
@@ -114,11 +114,11 @@ run = "cargo package --workspace --exclude axum-magic-link --all-features --lock
 
 [tasks.hex-package]
 description = "Build a local, self-contained Hex source archive (does not publish)"
-run = "sh hex/datadeft_auth/scripts/package-source.sh"
+run = "bun scripts/hex-archive.ts build"
 
 [tasks.hex-source-smoke]
 description = "Build a clean Mix release from the local Hex archive without optional dependencies"
-run = "sh hex/datadeft_auth/scripts/verify-source-archive.sh"
+run = "bun scripts/hex-archive.ts smoke"
 
 [tasks.crates-dry-run]
 description = "Try every crate against crates.io in dependency order; never uploads"
@@ -187,11 +187,11 @@ mise -C hex/datadeft_auth run compatibility-test
 
 [tasks.dynamodb-compatibility-test]
 description = "Mixed Rust/Elixir DynamoDB Local counter and race tests (Docker required)"
-run = "bash hex/datadeft_auth/scripts/dynamodb_compatibility.sh"
+run = "bun scripts/dynamodb-compatibility.ts"
 
 [tasks.browser-compatibility-test]
 description = "Cross-server Chromium acceptance on DynamoDB Local (Docker required)"
-run = "bash hex/datadeft_auth/scripts/dynamodb_compatibility.sh browser"
+run = "bun scripts/dynamodb-compatibility.ts browser"
 
 [tasks.aws-acceptance]
 description = "Maintainer-only AWS key-rotation smoke (requires --preflight or --live)"
