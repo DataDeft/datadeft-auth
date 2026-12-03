@@ -154,22 +154,28 @@ if Code.ensure_loaded?(Plug.Conn) do
     end
 
     defp json_post(conn, config, handler) do
-      if Input.same_origin_post?(conn, config.origin) do
-        case Input.bounded_body(conn, [@json], @body_limit) do
-          {:ok, body, conn, @json} ->
-            case Input.json_fields(body) do
-              {:ok, fields} -> handler.(conn, fields)
-              :error -> reject(conn, :bad_request)
-            end
-
-          {:error, :body_already_parsed, conn} ->
-            reject(conn, :body_already_parsed)
-
-          {:error, _, conn} ->
-            reject(conn, :bad_request)
-        end
+      with true <- Input.same_origin_post?(conn, config.origin),
+           {:ok, fields, body_conn} <- read_json_fields(conn) do
+        handler.(body_conn, fields)
       else
-        reject(conn, :bad_request)
+        false -> reject(conn, :bad_request)
+        {:error, reason, body_conn} -> reject(body_conn, reason)
+      end
+    end
+
+    defp read_json_fields(conn) do
+      case Input.bounded_body(conn, [@json], @body_limit) do
+        {:ok, body, body_conn, @json} ->
+          case Input.json_fields(body) do
+            {:ok, fields} -> {:ok, fields, body_conn}
+            :error -> {:error, :bad_request, body_conn}
+          end
+
+        {:error, :body_already_parsed, _} = error ->
+          error
+
+        {:error, _, body_conn} ->
+          {:error, :bad_request, body_conn}
       end
     end
 

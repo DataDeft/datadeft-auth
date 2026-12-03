@@ -138,6 +138,27 @@ defmodule DatadeftAuth.PoW.PlugTest do
     end
   end
 
+  test "JSON POST refusals keep the connection from the point of failure", %{config: config} do
+    for {route, handler} <- [{"create", &Plug.create/2}, {"validate", &Plug.validate/2}] do
+      path = "/auth/pow/" <> route
+      oversized = String.duplicate(" ", 1025) <> "tail"
+
+      for {origin, body, unread} <- [
+            {"https://elsewhere.example.test", "{}", "{}"},
+            {@origin, "{", ""},
+            {@origin, oversized, "tail"}
+          ] do
+        request = put_req_header(post(path, body), "origin", origin)
+        response = handler.(request, config)
+
+        assert response.status == 400
+        assert response.halted
+        assert response.private[:datadeft_auth_reason] == "pow_bad_request"
+        assert {:ok, ^unread, _conn} = read_body(response)
+      end
+    end
+  end
+
   test "a missing content type stays a shape error behind a pass-through parser", %{
     config: config
   } do
