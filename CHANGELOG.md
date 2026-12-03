@@ -6,6 +6,42 @@ All notable changes to this workspace are recorded here. The format follows
 
 ## Unreleased
 
+## [0.8.0](https://github.com/DataDeft/datadeft-auth/compare/v0.7.1...v0.8.0) (2026-12-03)
+
+### ⚠ BREAKING CHANGES
+
+* The Hex package is a native Elixir implementation. It needs no Rust
+  toolchain or child process and shares tables, cookies and keys with the Rust
+  crates. The Port-based `DatadeftAuth` process is removed and the API is new;
+  see the [Port cutover guide](hex/datadeft_auth/PORT-CUTOVER.md).
+* Elixir AWS credentials come only from a supervised
+  `DatadeftAuth.AWS.CredentialSource` with one explicitly configured source:
+  `{:sso_profile, name}`, `:ecs_task_role` or `:ec2_instance_profile`
+  (IMDSv2). `Client.new/3` takes the source name; keys cannot be passed. See
+  [AWS-CREDENTIALS.md](hex/datadeft_auth/AWS-CREDENTIALS.md).
+* Logout revocation is idempotent in Rust and Elixir. A repository's
+  `ConditionalWriteFailed` (session missing or already revoked) means the
+  session has ended. Custom `SessionRepository` implementations must return it
+  only in that case.
+* `datadeft-magic-link-aws` reports a failed condition only for the typed
+  exception or the exact `ConditionalCheckFailed` code; every other failure is
+  `DependencyUnavailable`.
+
+See [Upgrading from 0.7](docs/integration.md#upgrading-from-07).
+
+### Deployment validation
+
+The live AWS sandbox smoke and the Finch-on-ECS check were not run for this
+release. They validate a deployment, not publication; see
+[deployment validation](hex/datadeft_auth/RELEASE-READINESS.md#deployment-validation).
+
+### Pull requests
+
+* chore(ts): format and verify every TypeScript file by @l1x in https://github.com/DataDeft/datadeft-auth/pull/43
+* test: cover Axum-to-Bandit login in Chromium by @l1x in https://github.com/DataDeft/datadeft-auth/pull/47
+* feat(elixir)!: complete native 0.8.0 authentication by @l1x in https://github.com/DataDeft/datadeft-auth/pull/45
+* docs(release): separate AWS deployment acceptance from publication by @l1x in https://github.com/DataDeft/datadeft-auth/pull/52
+
 ## 0.7.1 (2026-11-27)
 
 <!-- Release notes generated using configuration in .github/release.yml at main -->
