@@ -52,7 +52,8 @@ jobs:
         # architecture and the newest on the other.
         include:
           - { distro: debian, runner: ubuntu-latest, image: 'elixir:1.16.3-otp-26' }
-          - { distro: debian, runner: ubuntu-24.04-arm, image: 'elixir:1.19-otp-28' }
+          # Run the report-only Dialyzer baseline on one modern BEAM image.
+          - { distro: debian, runner: ubuntu-24.04-arm, image: 'elixir:1.19-otp-28', dialyzer: true }
           - { distro: alpine, runner: ubuntu-latest, image: 'elixir:1.19-otp-28-alpine' }
           - { distro: alpine, runner: ubuntu-24.04-arm, image: 'elixir:1.16.3-otp-26-alpine' }
     name: elixir-platforms (${{ matrix.distro }}, ${{ matrix.runner }}, ${{ matrix.image }})
@@ -72,4 +73,5 @@ jobs:
       # need the runner's glibc Node, which Alpine images lack.
       - env:
           IMAGE: ${{ matrix.image }}
+          DD_AUTH_ELIXIR_DIALYZER: ${{ matrix.dialyzer }}
         run: mise run elixir-image-verify "$IMAGE"

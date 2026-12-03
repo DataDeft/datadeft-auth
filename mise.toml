@@ -157,6 +157,10 @@ mise -C hex/datadeft_auth run deps
 mise -C hex/datadeft_auth run verify
 """
 
+[tasks.elixir-dialyzer]
+description = "Report Dialyzer findings for the Elixir library"
+run = "mise -C hex/datadeft_auth run dialyzer"
+
 [tasks.bandit-verify]
 description = "Compile the standalone local Bandit consumer"
 depends = ["elixir-verify"]

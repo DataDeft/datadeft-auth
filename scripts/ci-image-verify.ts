@@ -34,6 +34,9 @@ try {
   await exec(["mix", "deps.get", "--check-locked"]);
   await exec(["sh", "scripts/verify.sh"]);
   await exec(["sh", "scripts/verify-source-archive.sh"]);
+  if (process.env.DD_AUTH_ELIXIR_DIALYZER === "true") {
+    await exec(["sh", "scripts/dialyzer.sh"]);
+  }
 } finally {
   await run(["docker", "rm", "-f", container]).catch(() => {});
 }

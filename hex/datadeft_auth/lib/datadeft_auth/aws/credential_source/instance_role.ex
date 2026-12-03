@@ -83,7 +83,7 @@ defmodule DatadeftAuth.AWS.CredentialSource.InstanceRole do
          "Expiration" => expiration
        })
        when is_binary(expiration) do
-    with {:ok, %Credentials{} = credentials} <- Credentials.new(access, secret, token),
+    with {:ok, credentials} <- Credentials.new(access, secret, token),
          {:ok, expires_at, _} <- DateTime.from_iso8601(expiration) do
       {:ok, credentials, DateTime.to_unix(expires_at)}
     else

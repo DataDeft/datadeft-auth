@@ -12,8 +12,12 @@ defmodule DatadeftAuth.AWS.DynamoDB.Client do
   replay or replanning is authorized by this contract.
   """
 
-  @callback request(state :: term(), operation :: String.t(), input :: map()) ::
-              {:ok, map()}
-              | {:error, :conditional_write_failed | :unavailable | :internal}
-              | {:error, {:transaction_canceled, [String.t() | nil]}}
+  @type error ::
+          :conditional_write_failed
+          | :unavailable
+          | :internal
+          | {:transaction_canceled, [String.t() | nil]}
+  @type result :: {:ok, map()} | {:error, error()}
+
+  @callback request(state :: term(), operation :: String.t(), input :: map()) :: result()
 end
