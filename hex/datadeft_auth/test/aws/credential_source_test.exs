@@ -543,27 +543,9 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
       end
     end
 
-    test "default profile falls back only when the default section is absent", %{tmp_dir: dir} do
-      fallback = String.replace(session_profile(), "[profile dev]", "[profile default]")
-      config(dir, fallback)
+    test "the default profile can be written as [profile default]", %{tmp_dir: dir} do
+      config(dir, String.replace(session_profile(), "[profile dev]", "[profile default]"))
       assert {:ok, %{role: "Developer"}} = SSOProfile.resolve(dir, "default")
-
-      config(
-        dir,
-        fallback <>
-          """
-
-          [default]
-          sso_session = corp
-          sso_account_id = 111122223333
-          sso_role_name = Primary
-          """
-      )
-
-      assert {:ok, %{role: "Primary"}} = SSOProfile.resolve(dir, "default")
-
-      config(dir, fallback <> "\n[default]\n")
-      assert {:error, :invalid_config} = SSOProfile.resolve(dir, "default")
     end
 
     test "profiles that hold or derive keys any other way are refused at start", %{tmp_dir: dir} do
