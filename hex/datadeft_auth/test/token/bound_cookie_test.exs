@@ -166,6 +166,9 @@ defmodule DatadeftAuth.Token.BoundCookieTest do
     assert {:error, :keyring_misconfigured} =
              Keyring.new(:session, [active(String.duplicate("k", 39), @root)])
 
+    # 97 body bytes fill the 128-byte session frame exactly with this 14-byte kid.
+    assert {:ok, _} = BoundCookie.mint(:binary.copy(<<0>>, 97), ring(), @now, @now, @now)
+
     assert {:error, :payload_too_large} =
              BoundCookie.mint(:binary.copy(<<0>>, 98), ring(), @now, @now, @now)
   end
