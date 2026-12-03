@@ -31,7 +31,7 @@ defmodule DatadeftAuth.AWS.CredentialSource.SSOProfile do
 
   @spec resolve(Path.t(), binary()) :: {:ok, map()} | {:error, atom()}
   def resolve(dir, name) do
-    with :ok <- validate(name?(name), :invalid_config),
+    with {:ok, _} <- match(@name, name),
          {:ok, text} <- read(Path.join(dir, "config")),
          sections = sections(text),
          {:ok, profile} <- profile(sections, name),
@@ -80,11 +80,6 @@ defmodule DatadeftAuth.AWS.CredentialSource.SSOProfile do
         "cache",
         Base.encode16(:crypto.hash(:sha, key), case: :lower) <> ".json"
       ])
-
-  defp name?(name), do: is_binary(name) and Regex.match?(@name, name)
-
-  defp validate(true, _), do: :ok
-  defp validate(false, reason), do: {:error, reason}
 
   defp token?(value), do: is_binary(value) and Regex.match?(@token, value)
 
@@ -136,6 +131,10 @@ defmodule DatadeftAuth.AWS.CredentialSource.SSOProfile do
 
   defp profile(sections, name), do: section(sections, "profile " <> name)
 
+  defp section(sections, header) do
+    with :error <- Map.fetch(sections, header), do: {:error, :invalid_config}
+  end
+
   defp reject_unsupported_keys(profile) do
     if Map.take(profile, @unsupported) == %{} do
       :ok
@@ -144,18 +143,14 @@ defmodule DatadeftAuth.AWS.CredentialSource.SSOProfile do
     end
   end
 
-  defp section(sections, header) do
-    with :error <- Map.fetch(sections, header), do: {:error, :invalid_config}
-  end
-
   # Returns the cache key, the SSO region, and whether the token can be refreshed.
   defp session(sections, %{"sso_session" => name} = profile) do
-    with :ok <- validate(name?(name), :invalid_config),
+    with {:ok, _} <- match(@name, name),
          {:ok, session} <- section(sections, "sso-session " <> name),
          {:ok, start_url} <- match(@start_url, session["sso_start_url"]),
          {:ok, region} <- region(session["sso_region"]),
-         :ok <- validate(profile["sso_start_url"] in [nil, start_url], :invalid_config),
-         :ok <- validate(profile["sso_region"] in [nil, region], :invalid_config) do
+         :ok <- unset_or_equal(profile["sso_start_url"], start_url),
+         :ok <- unset_or_equal(profile["sso_region"], region) do
       {:ok, name, region, true}
     end
   end
@@ -166,6 +161,11 @@ defmodule DatadeftAuth.AWS.CredentialSource.SSOProfile do
       {:ok, start_url, region, false}
     end
   end
+
+  # A profile may repeat its sso-session's setting, but not contradict it.
+  defp unset_or_equal(nil, _), do: :ok
+  defp unset_or_equal(value, value), do: :ok
+  defp unset_or_equal(_, _), do: {:error, :invalid_config}
 
   defp match(pattern, value) when is_binary(value) do
     if Regex.match?(pattern, value), do: {:ok, value}, else: {:error, :invalid_config}

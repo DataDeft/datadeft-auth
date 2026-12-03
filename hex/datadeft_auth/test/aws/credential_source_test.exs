@@ -499,7 +499,7 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
           session_profile() |> String.replace("[profile dev]\n", "[profile dev]\n#{line}\n")
         )
 
-        assert {:error, :unsupported_profile} = SSOProfile.resolve(dir, "dev")
+        assert {:error, :unsupported_profile} = SSOProfile.resolve(dir, "dev"), line
 
         assert {:error, :invalid_config} = start_sso_link(dir),
                line
