@@ -22,7 +22,17 @@ try {
   // Copy sources only; do not mount the checkout, dependencies, credentials or tools.
   await copy("version.txt", "/work/");
   const docs = (await readdir(packagePath)).filter((name) => name.endsWith(".md"));
-  for (const name of ["lib", "scripts", "test", "mix.exs", "mix.lock", ".formatter.exs", "LICENSE", ...docs]) {
+  for (const name of [
+    "lib",
+    "scripts",
+    "test",
+    "mix.exs",
+    "mix.lock",
+    ".formatter.exs",
+    ".credo.exs",
+    "LICENSE",
+    ...docs,
+  ]) {
     await copy(join(packagePath, name), `${target}/`);
   }
   await inImage.run([

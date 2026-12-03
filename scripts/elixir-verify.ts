@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// Check formatting, compilation and tests for the Elixir library.
+// Check formatting, compilation, Credo and tests for the Elixir library.
 import { Runner } from "./runner";
 
 export async function elixirVerify(runner: Runner): Promise<void> {
@@ -7,6 +7,7 @@ export async function elixirVerify(runner: Runner): Promise<void> {
   const test = { env: { MIX_ENV: "test" } };
   await runner.run(["mix", "format", "--check-formatted"]);
   await runner.run(["mix", "compile", "--warnings-as-errors"], test);
+  await runner.run(["mix", "credo"], test);
   await runner.run(["mix", "test", "--warnings-as-errors"], test);
 }
 
