@@ -26,11 +26,7 @@ defmodule DatadeftAuth.MagicLink.Service.FlowTest do
 
       Agent.get(pid, fn state ->
         key = Lookup.storage_value(selector)
-
-        case Map.fetch(Map.get(state, :read_errors, %{}), key) do
-          {:ok, error} -> error
-          :error -> {:ok, Map.get(state.rows, key)}
-        end
+        state |> Map.get(:read_errors, %{}) |> Map.get(key, {:ok, Map.get(state.rows, key)})
       end)
     end
 

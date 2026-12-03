@@ -116,8 +116,7 @@ defmodule DatadeftAuth.MagicLink.Service.RequestTest do
         ] do
       {service, _} = service(deliver: result)
       assert Request.request(service, @email, true, true) == {:error, expected}
-      assert_received {operation, _} when operation in [:persist, :deliver]
-      assert operation == :persist
+      assert_received {:persist, _}
       assert_received {:deliver, %{locale: nil}}
       refute_received {:persist, _}
       refute_received {:deliver, _}

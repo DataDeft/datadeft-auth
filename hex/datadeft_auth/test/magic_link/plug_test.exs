@@ -181,7 +181,10 @@ defmodule DatadeftAuth.MagicLink.PlugTest do
           {"application/json",
            ~s({"email":"other@example.test",) <>
              binary_part(@request_body, 1, byte_size(@request_body) - 1)},
-          {"application/json", String.replace_suffix(@request_body, "}", ~s(,"extra":true}))}
+          {"application/json", String.replace_suffix(@request_body, "}", ~s(,"extra":true}))},
+          {"application/json", String.replace_suffix(@request_body, "}", ~s(,"locale":false}))},
+          {"application/json",
+           String.replace_suffix(@request_body, "}", ~s(,"locale":null,"extra":true}))}
         ] do
       response =
         conn(:post, "/auth/magic-link/request", body)
@@ -223,19 +226,7 @@ defmodule DatadeftAuth.MagicLink.PlugTest do
     refute failed.resp_body =~ failed.private.datadeft_auth_reason
   end
 
-  test "request accepts nullable locale but no other optional JSON fields", %{
-    web: web,
-    store: store
-  } do
-    for extra <- [~s(,"locale":false), ~s(,"locale":null,"extra":true)] do
-      body = String.replace_suffix(@request_body, "}", extra <> "}")
-      response = Web.request(json(:post, "/auth/magic-link/request", body), web)
-      assert {response.status, response.resp_body} == {400, @bad_request}
-    end
-
-    assert Agent.get(store, & &1.row) == nil
-    refute_received {:mail, _}
-
+  test "request accepts a null or string locale", %{web: web} do
     for locale <- ["null", ~s("de-AT")] do
       body = String.replace_suffix(@request_body, "}", ~s(,"locale":#{locale}}))
       response = Web.request(json(:post, "/auth/magic-link/request", body), web)

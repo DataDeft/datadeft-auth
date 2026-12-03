@@ -215,14 +215,7 @@ defmodule DatadeftAuth.MagicLink.Service.Flow do
         session_expires_at_unix: now + service.policy.session_absolute
       }
 
-      submit_authentication(
-        service,
-        state,
-        country,
-        command,
-        session_cookie,
-        @max_conflict_replans
-      )
+      submit(service, state, country, command, session_cookie, @max_conflict_replans)
     else
       error -> flow_error(error)
     end
@@ -233,7 +226,7 @@ defmodule DatadeftAuth.MagicLink.Service.Flow do
   def temporary_state_action(:unavailable), do: :preserve
   def temporary_state_action(_), do: :clear
 
-  defp submit_authentication(service, state, country, command, cookie, remaining_replans) do
+  defp submit(service, state, country, command, cookie, remaining_replans) do
     case commit_with_replay(service, command, @max_commit_attempts) do
       :ok ->
         {branch, user_id} = command.user
@@ -251,7 +244,7 @@ defmodule DatadeftAuth.MagicLink.Service.Flow do
         with {:ok, expected, user} <- load_authentication(service, state, command.now_unix),
              {:ok, attempt_id} <- new_id(AuthenticationAttemptId, "aid-", 16) do
           next = %{command | magic_link: expected, user: user, attempt_id: attempt_id}
-          submit_authentication(service, state, country, next, cookie, remaining_replans - 1)
+          submit(service, state, country, next, cookie, remaining_replans - 1)
         else
           error -> flow_error(error)
         end
@@ -261,14 +254,7 @@ defmodule DatadeftAuth.MagicLink.Service.Flow do
           {:ok, session_id, attempt_id, session_cookie} ->
             next = %{command | session_id: session_id, attempt_id: attempt_id}
 
-            submit_authentication(
-              service,
-              state,
-              country,
-              next,
-              session_cookie,
-              remaining_replans - 1
-            )
+            submit(service, state, country, next, session_cookie, remaining_replans - 1)
 
           error ->
             flow_error(error)
