@@ -105,13 +105,30 @@ defmodule DatadeftAuth.PoW.FlowTest do
           {1, 1_001, []},
           {5, 1, [clock_skew_secs: 301]},
           {5, 1, [challenge_max_age_secs: 601]},
-          {5, 1, [proof_ttl_secs: 86_401]},
-          {5, 1, [proof_ttl_secs: 1, proof_ttl_secs: 2]}
+          {5, 1, [proof_ttl_secs: 86_401]}
         ] do
       assert {:error, :invalid_policy} = Policy.new(difficulty, budget, opts)
     end
 
     assert Policy.recommended_production_minimum() == 5
+  end
+
+  test "policy rejects malformed, unknown, and repeated options before applying defaults" do
+    for opts <- [
+          [:proof_ttl_secs],
+          [unknown: 1],
+          [proof_ttl_secs: 1, proof_ttl_secs: 1],
+          [proof_ttl_secs: 1, proof_ttl_secs: 2]
+        ] do
+      assert Policy.new(5, 1, opts) == {:error, :invalid_policy}
+    end
+
+    assert {:ok,
+            %Policy{challenge_max_age_secs: 120, proof_ttl_secs: 10_800, clock_skew_secs: 60}} =
+             Policy.new(5, 1)
+
+    assert {:ok, %Policy{challenge_max_age_secs: 120, proof_ttl_secs: 90, clock_skew_secs: 0}} =
+             Policy.new(5, 1, proof_ttl_secs: 90, clock_skew_secs: 0)
   end
 
   def spend({owner, result}, tid, limit, expires, now) do

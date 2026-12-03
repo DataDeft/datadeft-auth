@@ -62,8 +62,19 @@ defmodule DatadeftAuth.PoW.Policy do
   end
 
   defp options(opts) do
-    if Keyword.keyword?(opts) and length(Keyword.keys(opts) |> Enum.uniq()) == length(opts) do
+    with true <- Keyword.keyword?(opts),
+         :ok <- reject_duplicate_options(opts) do
       Keyword.validate(opts, @opts)
+    else
+      _ -> :error
+    end
+  end
+
+  defp reject_duplicate_options(opts) do
+    keys = Keyword.keys(opts)
+
+    if length(Enum.uniq(keys)) == length(keys) do
+      :ok
     else
       :error
     end
