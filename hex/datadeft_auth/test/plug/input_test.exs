@@ -67,6 +67,15 @@ defmodule DatadeftAuth.Plug.InputTest do
     assert {:ok, "ef", _} = read_body(next)
   end
 
+  defmodule FailingBodyAdapter do
+    def read_req_body(_state, _opts), do: {:error, :timeout}
+  end
+
+  test "an adapter read error is a bad request on the original connection" do
+    request = %{body_conn("abc") | adapter: {FailingBodyAdapter, nil}}
+    assert Input.bounded_body(request, [@json], 3) == {:error, :bad_request, request}
+  end
+
   defp cookie_conn(fields) do
     %{conn(:get, "/", nil) | req_headers: Enum.map(fields, &{"cookie", &1})}
   end

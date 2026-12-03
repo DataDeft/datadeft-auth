@@ -169,6 +169,22 @@ defmodule DatadeftAuth.Token.BoundCookieTest do
              BoundCookie.mint(:binary.copy(<<0>>, 98), ring(), @now, @now, @now)
   end
 
+  test "open refuses an authentic oversized frame by the purpose's encoded cap" do
+    ring = ring()
+    {:ok, key} = Keyring.verification_key(ring, @kid, @now)
+
+    open = fn body_bytes ->
+      body = :binary.copy(<<0>>, body_bytes)
+      frame = <<1, @now::32, 10, "session-v1", 14, @kid::binary, body::binary>>
+      {:ok, token} = Branca.encode(frame, key, @now)
+      BoundCookie.open("v1." <> @kid <> "." <> token, ring, @now, {60, 60})
+    end
+
+    # Mint refuses the 129-byte frame; open must refuse it too, from its length alone.
+    assert {:ok, %BoundCookie{}} = open.(97)
+    assert open.(98) == {:error, :invalid_token}
+  end
+
   test "active key windows must cover the full lifetime within unsigned 64-bit time" do
     max_time = 18_446_744_073_709_551_615
 

@@ -15,7 +15,7 @@ defmodule DatadeftAuth.Token.BrancaTest do
     end
   end
 
-  test "the decode cap is the encoded size of the largest payload" do
+  test "max_token_chars/1 gives 1437 characters for the largest payload" do
     assert Branca.max_token_chars(1024) == 1437
     assert {:ok, token} = Branca.encode(:binary.copy(<<1>>, 1024), @key, 123)
     assert byte_size(token) <= 1437

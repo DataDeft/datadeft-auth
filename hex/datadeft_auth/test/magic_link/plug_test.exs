@@ -226,6 +226,17 @@ defmodule DatadeftAuth.MagicLink.PlugTest do
     refute failed.resp_body =~ failed.private.datadeft_auth_reason
   end
 
+  test "request decoding rejects wrongly typed fields before the service" do
+    for body <- [
+          ~s({"email":1,"terms_accepted":true,"privacy_accepted":true}),
+          ~s({"email":"alice@example.test","terms_accepted":"yes","privacy_accepted":true}),
+          ~s({"email":"alice@example.test","terms_accepted":true,"privacy_accepted":"yes"})
+        ] do
+      assert {:error, :bad_request, _} =
+               Web.Input.request_body(json(:post, "/auth/magic-link/request", body))
+    end
+  end
+
   test "request accepts a null or string locale", %{web: web} do
     for {json_locale, locale} <- [{"null", nil}, {~s("de-AT"), "de-AT"}] do
       body = String.replace_suffix(@request_body, "}", ~s(,"locale":#{json_locale}}))

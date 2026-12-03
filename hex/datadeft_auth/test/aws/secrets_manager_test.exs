@@ -123,6 +123,16 @@ defmodule DatadeftAuth.AWS.SecretsManagerTest do
     assert unchanged.previous_lookup_hmac_key == nil
     assert unchanged.previous_storage_hmac_key == nil
     assert unchanged.previous_pow_challenge_secret == nil
+
+    # Keyring never sees the previous mint time, so this is its only window check.
+    previous = %{
+      document("previous", 31)
+      | "mint_until_unix" => @now + 50,
+        "verify_until_unix" => @now + 10
+    }
+
+    assert {:error, :internal} =
+             AuthSecrets.from_json(Jason.encode!(doc), Jason.encode!(previous))
   end
 
   test "accepts a document at the size limit and rejects one byte more" do

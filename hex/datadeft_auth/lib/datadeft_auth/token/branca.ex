@@ -22,6 +22,7 @@ defmodule DatadeftAuth.Token.Branca do
   @max_payload 1024
   @max_sealed @tag_bytes + @max_payload
   # Rust's pre-decrypt cap: Base62 expansion of header, payload and tag, rounded up.
+  # Decode's cap only bounds work: an oversized token fails like any malformed one.
   @base62_expansion :math.log(256) / :math.log(62)
   @max_token ceil((@header_bytes + @max_payload + @tag_bytes) * @base62_expansion)
 

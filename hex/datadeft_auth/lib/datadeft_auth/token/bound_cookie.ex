@@ -28,8 +28,8 @@ defmodule DatadeftAuth.Token.BoundCookie do
   def open(value, %Keyring{} = ring, now, {_, _} = ages, skew) do
     {_, _, _, _, lifetime} = Keyring.parameters(Keyring.purpose(ring))
 
-    # Only bad caller arguments report :invalid_timestamp; open_token/5
-    # reports every token failure as :invalid_token.
+    # Out-of-range times or ages report :invalid_timestamp. Every token failure
+    # in open_token/5, and a call of the wrong shape, reports :invalid_token.
     with :ok <- check_open_times(now, skew, ages, lifetime),
          do: open_token(value, ring, now, ages, skew)
   end
