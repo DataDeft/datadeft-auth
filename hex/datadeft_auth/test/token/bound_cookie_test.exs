@@ -54,6 +54,26 @@ defmodule DatadeftAuth.Token.BoundCookieTest do
              BoundCookie.mint("body", ring(), @now - 61, @now - 61, @now)
   end
 
+  test "mint accepts the skew boundary and rejects bad times before expired keys" do
+    ring = ring()
+    boundary = @now - 60
+    assert {:ok, _} = BoundCookie.mint("body", ring, boundary, boundary, @now)
+
+    expired = @now + 101
+    assert {:error, :key_expired} = BoundCookie.mint("body", ring, expired, expired, expired)
+
+    for {timestamp, iat, now, skew} <- [
+          {:not_a_time, expired, expired, 60},
+          {expired, 4_294_967_296, expired, 60},
+          {expired, expired + 1, expired, 60},
+          {expired - 61, expired - 61, expired, 60},
+          {expired, expired, expired, 301}
+        ] do
+      assert {:error, :invalid_timestamp} =
+               BoundCookie.mint("body", ring, timestamp, iat, now, skew)
+    end
+  end
+
   test "key rotation verifies old values only inside their window and mints only active" do
     slots = [{:verify_only, @kid, @root, @now + 10}, active("next", @root)]
     assert {:ok, rotated} = Keyring.new(:session, slots)

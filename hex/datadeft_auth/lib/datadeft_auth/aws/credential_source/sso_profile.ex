@@ -57,13 +57,7 @@ defmodule DatadeftAuth.AWS.CredentialSource.SSOProfile do
          {:ok, token, cache} <- token(profile, cache, expires, http, clock.()) do
       case role_credentials(profile, token, http) do
         {:error, :unauthorized} ->
-          with true <- profile.refreshable,
-               {:ok, token, _} <- refresh(profile, cache, http, clock.()),
-               {:ok, _, _} = ok <- role_credentials(profile, token, http) do
-            ok
-          else
-            _ -> {:error, :sso_login_required}
-          end
+          refresh_and_retry_role_credentials(profile, cache, http, clock)
 
         result ->
           result
@@ -80,6 +74,16 @@ defmodule DatadeftAuth.AWS.CredentialSource.SSOProfile do
         "cache",
         Base.encode16(:crypto.hash(:sha, key), case: :lower) <> ".json"
       ])
+
+  defp refresh_and_retry_role_credentials(profile, cache, http, clock) do
+    with true <- profile.refreshable,
+         {:ok, token, _} <- refresh(profile, cache, http, clock.()),
+         {:ok, _, _} = ok <- role_credentials(profile, token, http) do
+      ok
+    else
+      _ -> {:error, :sso_login_required}
+    end
+  end
 
   defp token?(value), do: is_binary(value) and Regex.match?(@token, value)
 
@@ -132,7 +136,10 @@ defmodule DatadeftAuth.AWS.CredentialSource.SSOProfile do
   defp profile(sections, name), do: section(sections, "profile " <> name)
 
   defp section(sections, header) do
-    with :error <- Map.fetch(sections, header), do: {:error, :invalid_config}
+    case Map.fetch(sections, header) do
+      {:ok, section} -> {:ok, section}
+      :error -> {:error, :invalid_config}
+    end
   end
 
   defp reject_unsupported_keys(profile) do

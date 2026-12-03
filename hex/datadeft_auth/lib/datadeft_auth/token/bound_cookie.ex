@@ -13,15 +13,11 @@ defmodule DatadeftAuth.Token.BoundCookie do
   def mint(body, %Keyring{} = ring, timestamp, iat, now, skew) do
     {_, typ, cap, _, _} = Keyring.parameters(Keyring.purpose(ring))
 
-    with true <- u32?(timestamp) and u32?(iat) and u64?(now) and skew?(skew),
-         true <- iat <= timestamp and abs(timestamp - now) <= skew,
+    with :ok <- check_mint_times(timestamp, iat, now, skew),
          {:ok, kid, key} <- Keyring.minting_key(ring, now),
          {:ok, payload} <- frame(typ, kid, iat, body, cap),
          {:ok, token} <- Branca.encode(payload, key, timestamp) do
       {:ok, "v1." <> kid <> "." <> token}
-    else
-      false -> {:error, :invalid_timestamp}
-      {:error, _} = error -> error
     end
   end
 
@@ -53,6 +49,15 @@ defmodule DatadeftAuth.Token.BoundCookie do
   end
 
   def open(_, _, _, _, _), do: {:error, :invalid_token}
+
+  defp check_mint_times(timestamp, iat, now, skew) do
+    if u32?(timestamp) and u32?(iat) and u64?(now) and skew?(skew) and
+         iat <= timestamp and abs(timestamp - now) <= skew do
+      :ok
+    else
+      {:error, :invalid_timestamp}
+    end
+  end
 
   defp frame(typ, kid, iat, body, cap) when is_binary(body) do
     if 7 + byte_size(typ) + byte_size(kid) + byte_size(body) <= cap do
