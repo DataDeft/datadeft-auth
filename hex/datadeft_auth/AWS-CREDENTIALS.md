@@ -52,7 +52,8 @@ no external command. No new dependencies.
    cache file names (SHA-1 vectors), legacy and `sso_session` profiles, token
    refresh with a private atomic cache write, portal `401` retry, refusal of
    key-bearing profiles, and real-world config syntax. Live: the maintainer
-   smokes with `--sso-profile` and the Finch-on-ECS gate with `--ecs-task-role`.
+   deployment smokes with `--sso-profile` and with Finch on ECS
+   (`--ecs-task-role`).
 
 ## Behavior
 

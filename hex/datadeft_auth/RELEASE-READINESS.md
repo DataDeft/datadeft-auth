@@ -1,6 +1,6 @@
 # Elixir 0.8.0 release readiness
 
-This document records pre-release evidence and publication criteria for
+This document records pre-release evidence and deployment checks for
 the 0.8.0 implementation in [PR #45](https://github.com/DataDeft/datadeft-auth/pull/45).
 It is not a live status page. Check [Hex](https://hex.pm/packages/datadeft_auth)
 for published versions. Publication follows the separate
@@ -74,12 +74,15 @@ checks TLS reuse, hostname verification, and no silent POST replay. The
 package's default remains non-pooled OTP HTTPS; the Hex archive must still
 build without Finch.
 
-## Remaining acceptance
+## Deployment validation
+
+These live checks validate a deployment, not registry publication. Local
+or synthetic results do not count as live AWS acceptance.
 
 1. **Live AWS sandbox:** follow the [maintainer runbook](../../spec/compatibility/LIVE-AWS.md).
    The opt-in smoke exercises regional HTTPS with temporary credentials,
-   DynamoDB, SES and Secrets Manager stages using synthetic data. The gate
-   stays open until a maintainer runs it against AWS and confirms inbox delivery.
+   DynamoDB, SES and Secrets Manager stages using synthetic data. Confirm
+   inbox delivery before recording a successful run.
 2. **Finch on ECS:** from a sandbox task matching the intended deployment,
    run the example's `mise run smoke -- finch --preflight --ecs-task-role` and
    then `--live --ecs-task-role` on the exact candidate, so the task role is the
@@ -89,11 +92,12 @@ build without Finch.
    timeouts against the application's latency and error budgets. This does
    not replace the full rotation smoke above. No production data or secrets
    in the evidence.
-3. **Independent security/API review and final validation:** review both
-   implementations and the shared contract, resolve findings, and rerun the
-   applicable checks at the candidate head. An automated review of #45 on
-   2026-12-01 found five issues, fixed in `9685878`; it is input to this
-   review, not a substitute. Then discuss marking #45 ready.
-   Versioning, release notes and publication follow the separate release process.
+## Independent security/API review and final validation
+
+Review both implementations and the shared contract, resolve findings,
+and rerun the applicable checks at the candidate head. An automated review
+of #45 on 2026-12-01 found five issues, fixed in `9685878`; it is input to
+this review, not a substitute. The standard release checks and approvals
+still apply.
 
 This assessment is not authorization to merge, bump or publish.
