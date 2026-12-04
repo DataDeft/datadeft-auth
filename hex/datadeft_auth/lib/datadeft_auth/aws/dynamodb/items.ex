@@ -1,6 +1,9 @@
 defmodule DatadeftAuth.AWS.DynamoDB.Items do
   @moduledoc false
 
+  alias DatadeftAuth.MagicLink.Core.Email
+  alias DatadeftAuth.MagicLink.Service.UserId
+
   @u64_max 18_446_744_073_709_551_615
 
   # Every client call adds the table and normalizes the result to the fixed
@@ -43,6 +46,24 @@ defmodule DatadeftAuth.AWS.DynamoDB.Items do
   def required_string(item, name) do
     case optional_string(item, name) do
       {:ok, value} when not is_nil(value) -> {:ok, value}
+      _ -> {:error, :internal}
+    end
+  end
+
+  def required_user_id(item) do
+    with {:ok, raw} <- required_string(item, "user_id"),
+         {:ok, id} <- UserId.parse(raw) do
+      {:ok, id}
+    else
+      _ -> {:error, :internal}
+    end
+  end
+
+  def required_normalized_email(item) do
+    with {:ok, raw} <- required_string(item, "email_normalized"),
+         {:ok, email} <- Email.from_normalized(raw) do
+      {:ok, email}
+    else
       _ -> {:error, :internal}
     end
   end

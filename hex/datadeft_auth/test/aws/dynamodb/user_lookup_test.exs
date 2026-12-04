@@ -111,16 +111,15 @@ defmodule DatadeftAuth.AWS.DynamoDB.UserLookupTest do
   end
 
   test "rekey fails closed on malformed identities and provider failures", context do
-    send(
-      self(),
-      {:reply,
-       {:ok,
-        %{"Items" => [Map.put(profile(), "email_normalized", %{"S" => "User@example.test"})]}}}
-    )
+    for {field, value} <- [{"email_normalized", "User@example.test"}, {"user_id", "usr_legacy"}] do
+      item = Map.put(profile(), field, %{"S" => value})
+      send(self(), {:reply, {:ok, %{"Items" => [item]}}})
 
-    assert DynamoDB.rekey_email_lookups(context.store) == {:error, :internal}
-    assert_receive {:request, "Scan", _}
-    refute_receive {:request, "PutItem", _}
+      assert DynamoDB.rekey_email_lookups(context.store) == {:error, :internal}
+      assert_receive {:request, "Scan", _}
+      refute_receive {:request, "PutItem", _}
+    end
+
     send(self(), {:reply, {:error, :unavailable}})
     assert DynamoDB.rekey_email_lookups(context.store) == {:error, :unavailable}
   end
@@ -172,6 +171,8 @@ defmodule DatadeftAuth.AWS.DynamoDB.UserLookupTest do
           {"disabled", %{"S" => "false"}},
           {"email_normalized", %{"S" => "User@example.test"}},
           {"email_normalized", %{"S" => "other@example.test"}},
+          {"email_normalized", %{"S" => "user@example.test", "N" => "1"}},
+          {"user_id", %{"S" => "usr_legacy"}},
           {"user_id", %{"S" => "usr-" <> String.duplicate("cd", 16)}},
           {"consented_at_unix", %{"N" => "-1"}},
           {"consented_at_unix", %{"N" => "18446744073709551616"}},

@@ -4,9 +4,7 @@ defmodule DatadeftAuth.AWS.DynamoDB.Users do
   alias DatadeftAuth.AWS.DynamoDB.Items
   alias DatadeftAuth.AWS.DynamoDB.Keys
   alias DatadeftAuth.AWS.DynamoDB.Rotation
-  alias DatadeftAuth.MagicLink.Core.Email
   alias DatadeftAuth.MagicLink.Service.User
-  alias DatadeftAuth.MagicLink.Service.UserId
 
   def find(store, email) do
     case Rotation.get_with_fallback(store, &Keys.user_email(&1, email)) do
@@ -29,10 +27,8 @@ defmodule DatadeftAuth.AWS.DynamoDB.Users do
 
   defp read_profile(store, email, lookup) do
     with {:ok, "user_email_lookup"} <- Items.required_string(lookup, "entity_type"),
-         {:ok, stored_email} <- Items.required_string(lookup, "email_normalized"),
-         {:ok, ^email} <- Email.from_normalized(stored_email),
-         {:ok, id} <- Items.required_string(lookup, "user_id"),
-         {:ok, id} <- UserId.parse(id),
+         {:ok, ^email} <- Items.required_normalized_email(lookup),
+         {:ok, id} <- Items.required_user_id(lookup),
          {:ok, profile} when is_map(profile) <- Rotation.get(store, Keys.profile(id)),
          {:ok, user} <- decode_profile(profile, id, email) do
       {:ok, user}
@@ -44,10 +40,8 @@ defmodule DatadeftAuth.AWS.DynamoDB.Users do
 
   defp decode_profile(profile, expected_id, expected_email) do
     with {:ok, "user_profile"} <- Items.required_string(profile, "entity_type"),
-         {:ok, raw_id} <- Items.required_string(profile, "user_id"),
-         {:ok, ^expected_id} <- UserId.parse(raw_id),
-         {:ok, raw_email} <- Items.required_string(profile, "email_normalized"),
-         {:ok, ^expected_email} <- Email.from_normalized(raw_email),
+         {:ok, ^expected_id} <- Items.required_user_id(profile),
+         {:ok, ^expected_email} <- Items.required_normalized_email(profile),
          {:ok, disabled} <- Items.required_bool(profile, "disabled"),
          {:ok, terms} <- Items.optional_string(profile, "terms_version"),
          {:ok, privacy} <- Items.optional_string(profile, "privacy_version"),
