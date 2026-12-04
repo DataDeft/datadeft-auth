@@ -1,7 +1,6 @@
 defmodule DatadeftAuth.AWS.DynamoDB.Sessions do
   @moduledoc false
   alias DatadeftAuth.AWS.DynamoDB.{Items, Keys, Rotation}
-  alias DatadeftAuth.MagicLink.Core.Email
   alias DatadeftAuth.MagicLink.Service.{SessionId, SessionRecord, UserId}
 
   @u64_max 18_446_744_073_709_551_615
@@ -54,10 +53,8 @@ defmodule DatadeftAuth.AWS.DynamoDB.Sessions do
   end
 
   defp decode_record(item, id) do
-    with {:ok, raw_user} <- Items.required_string(item, "user_id"),
-         {:ok, user} <- UserId.parse(raw_user),
-         {:ok, raw_email} <- Items.required_string(item, "email_normalized"),
-         {:ok, email} <- Email.from_normalized(raw_email),
+    with {:ok, user} <- Items.required_user_id(item),
+         {:ok, email} <- Items.required_normalized_email(item),
          {:ok, created} <- Items.required_u64(item, "created_at_unix") do
       {:ok,
        %SessionRecord{
@@ -67,8 +64,6 @@ defmodule DatadeftAuth.AWS.DynamoDB.Sessions do
          created_at_unix: created,
          revoked_at_unix: nil
        }}
-    else
-      _ -> {:error, :internal}
     end
   end
 

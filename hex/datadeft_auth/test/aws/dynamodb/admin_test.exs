@@ -2,6 +2,7 @@ defmodule DatadeftAuth.AWS.DynamoDB.AdminTest do
   use ExUnit.Case, async: true
 
   alias DatadeftAuth.AWS.{DynamoDB, StorageKey}
+  alias DatadeftAuth.MagicLink.Core.Email
   alias DatadeftAuth.MagicLink.Service.{Admin, UserId}
   alias DatadeftAuth.MagicLink.Service.Admin.Actor
   alias DatadeftAuth.Test.{AwsCredentials, LocalDynamo}
@@ -39,6 +40,61 @@ defmodule DatadeftAuth.AWS.DynamoDB.AdminTest do
     end
   end
 
+  test "admin reads refuse malformed stored identities" do
+    {:ok, key} = StorageKey.new(<<1::256>>)
+    # Each call, through request/3 below, answers with the next queued reply.
+    next_reply = fn _, _ ->
+      receive do
+        {:reply, result} -> result
+      after
+        1_000 -> {:error, :unavailable}
+      end
+    end
+
+    {:ok, store} = DynamoDB.new("synthetic-auth", key, {__MODULE__, next_reply})
+    {:ok, id} = UserId.parse(@user)
+    {:ok, email} = Email.normalize("synthetic@example.test")
+    reply = fn result -> send(self(), {:reply, {:ok, result}}) end
+    profile = profile_item()
+    session = session_item(@handle, 100, 200)
+    lookup = %{"entity_type" => %{"S" => "user_email_lookup"}, "user_id" => %{"S" => @user}}
+
+    reply.(%{"Items" => [profile]})
+    assert {:ok, %{items: [%{user_id: ^id}]}} = DynamoDB.Admin.list_users(store, nil, 100)
+    reply.(%{"Items" => [session]})
+
+    assert {:ok, %{items: [%{user_id: ^id}]}} =
+             DynamoDB.Admin.list_active_sessions(store, 150, nil, 100)
+
+    reply.(%{"Item" => profile})
+    assert {:ok, %{user_id: ^id}} = DynamoDB.Admin.get_user(store, id)
+    reply.(%{"Item" => lookup})
+    reply.(%{"Item" => profile})
+    assert {:ok, %{user_id: ^id}} = DynamoDB.Admin.find_user_by_email(store, email)
+
+    for {field, value} <- [
+          {"user_id", %{"S" => "usr_legacy"}},
+          {"user_id", %{"S" => @user, "N" => "1"}},
+          {"email_normalized", %{"S" => "Synthetic@example.test"}},
+          {"email_normalized", %{"S" => "synthetic@example.test", "N" => "1"}}
+        ] do
+      reply.(%{"Items" => [Map.put(profile, field, value)]})
+      assert DynamoDB.Admin.list_users(store, nil, 100) == {:error, :internal}
+      reply.(%{"Items" => [Map.put(session, field, value)]})
+      assert DynamoDB.Admin.list_active_sessions(store, 150, nil, 100) == {:error, :internal}
+      # get_user also compares the stored id with the one it was asked for.
+      reply.(%{"Item" => Map.put(profile, field, value)})
+      assert DynamoDB.Admin.get_user(store, id) == {:error, :internal}
+    end
+
+    for value <- [%{"S" => "usr_legacy"}, %{"S" => @user, "N" => "1"}] do
+      reply.(%{"Item" => Map.put(lookup, "user_id", value)})
+      assert DynamoDB.Admin.find_user_by_email(store, email) == {:error, :internal}
+    end
+
+    refute_received {:reply, _}
+  end
+
   @tag :dynamodb
   test "disable and enable append atomic audit events, fence stale enables, and never revive old sessions" do
     endpoint = System.fetch_env!("DYNAMODB_LOCAL_ENDPOINT")
@@ -61,14 +117,7 @@ defmodule DatadeftAuth.AWS.DynamoDB.AdminTest do
     assert {:error, :not_found} = Admin.disable_user({DynamoDB.Admin, store}, id, actor, at.(120))
     assert {:ok, %{"Count" => 0}} = request.("Scan", %{})
 
-    put.(
-      Map.merge(@profile, %{
-        "entity_type" => %{"S" => "user_profile"},
-        "user_id" => %{"S" => @user},
-        "email_normalized" => %{"S" => "synthetic@example.test"},
-        "disabled" => %{"BOOL" => false}
-      })
-    )
+    put.(profile_item())
 
     # This login node's clock is ahead of the admin clock. Relying only on the
     # re-enable timestamp would revive this session after a failed disable.
@@ -185,16 +234,27 @@ defmodule DatadeftAuth.AWS.DynamoDB.AdminTest do
   defp session_key(handle),
     do: %{"pk" => %{"S" => "SESSION#" <> handle}, "sk" => %{"S" => "SESSION"}}
 
+  defp profile_item do
+    Map.merge(@profile, %{
+      "entity_type" => %{"S" => "user_profile"},
+      "user_id" => %{"S" => @user},
+      "email_normalized" => %{"S" => "synthetic@example.test"},
+      "disabled" => %{"BOOL" => false}
+    })
+  end
+
+  defp session_item(handle, created, expires) do
+    Map.merge(session_key(handle), %{
+      "entity_type" => %{"S" => "session"},
+      "user_id" => %{"S" => @user},
+      "email_normalized" => %{"S" => "synthetic@example.test"},
+      "created_at_unix" => %{"N" => Integer.to_string(created)},
+      "expires_at_unix" => %{"N" => Integer.to_string(expires)}
+    })
+  end
+
   defp seed_session(put, handle, created, expires) do
-    put.(
-      Map.merge(session_key(handle), %{
-        "entity_type" => %{"S" => "session"},
-        "user_id" => %{"S" => @user},
-        "email_normalized" => %{"S" => "synthetic@example.test"},
-        "created_at_unix" => %{"N" => Integer.to_string(created)},
-        "expires_at_unix" => %{"N" => Integer.to_string(expires)}
-      })
-    )
+    put.(session_item(handle, created, expires))
 
     put.(%{
       "pk" => %{"S" => "USER#" <> @user},

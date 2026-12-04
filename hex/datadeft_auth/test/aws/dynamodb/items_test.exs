@@ -2,6 +2,8 @@ defmodule DatadeftAuth.AWS.DynamoDB.ItemsTest do
   use ExUnit.Case, async: true
 
   alias DatadeftAuth.AWS.DynamoDB.Items
+  alias DatadeftAuth.MagicLink.Core.Email
+  alias DatadeftAuth.MagicLink.Service.UserId
 
   test "numeric decoding matches Rust u64 parsing without accepting floats or overflow" do
     for {encoded, expected} <- [
@@ -17,6 +19,27 @@ defmodule DatadeftAuth.AWS.DynamoDB.ItemsTest do
           ["-0", "-1", "1.0", "1e2", " 1", "1 ", "", "+", "++1", "+-1", "+ 1", "1_000"] ++
             ["18446744073709551616"] do
       assert Items.optional_u64(%{"value" => %{"N" => value}}, "value") == {:error, :internal}
+    end
+  end
+
+  test "stored identities require a single string tag and canonical values" do
+    id = "usr-" <> String.duplicate("ab", 16)
+    email = "user@example.test"
+
+    assert {:ok, %UserId{value: ^id}} =
+             Items.required_user_id(%{"user_id" => %{"S" => id}})
+
+    assert {:ok, %Email{value: ^email}} =
+             Items.required_normalized_email(%{"email_normalized" => %{"S" => email}})
+
+    for {read, field, value, malformed} <- [
+          {&Items.required_user_id/1, "user_id", id, "usr_" <> String.duplicate("ab", 16)},
+          {&Items.required_normalized_email/1, "email_normalized", email, "User@example.test"}
+        ] do
+      assert read.(%{}) == {:error, :internal}
+      assert read.(%{field => %{"N" => value}}) == {:error, :internal}
+      assert read.(%{field => %{"S" => value, "N" => "1"}}) == {:error, :internal}
+      assert read.(%{field => %{"S" => malformed}}) == {:error, :internal}
     end
   end
 

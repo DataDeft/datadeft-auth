@@ -7,7 +7,6 @@ defmodule DatadeftAuth.AWS.DynamoDB.Admin do
   @behaviour DatadeftAuth.MagicLink.Service.Admin
   import DatadeftAuth.AWS.DynamoDB.Items, only: [number: 1, string: 1]
   alias DatadeftAuth.AWS.DynamoDB.{Items, Keys, Rotation}
-  alias DatadeftAuth.MagicLink.Core.Email
   alias DatadeftAuth.MagicLink.Service.Admin.{Actor, Event, SessionSummary, UserSummary}
   alias DatadeftAuth.MagicLink.Service.UserId
 
@@ -296,17 +295,11 @@ defmodule DatadeftAuth.AWS.DynamoDB.Admin do
   defp parse_items(_, _), do: {:error, :internal}
 
   defp parse_user(item) do
-    with {:ok, raw} <- Items.required_string(item, "user_id"),
-         {:ok, id} <- UserId.parse(raw) do
-      user(item, id)
-    else
-      _ -> {:error, :internal}
-    end
+    with {:ok, id} <- Items.required_user_id(item), do: user(item, id)
   end
 
   defp parse_session(item) do
-    with {:ok, raw} <- Items.required_string(item, "user_id"),
-         {:ok, id} <- UserId.parse(raw),
+    with {:ok, id} <- Items.required_user_id(item),
          {:ok, @session_prefix <> handle} <- Items.required_string(item, "pk"),
          {:ok, handle} <- handle(handle) do
       session(item, id, handle)
@@ -351,8 +344,7 @@ defmodule DatadeftAuth.AWS.DynamoDB.Admin do
 
   defp user_from_lookup(store, email, item) do
     with {:ok, "user_email_lookup"} <- Items.required_string(item, "entity_type"),
-         {:ok, raw} <- Items.required_string(item, "user_id"),
-         {:ok, id} <- UserId.parse(raw) do
+         {:ok, id} <- Items.required_user_id(item) do
       case get_user(store, id) do
         {:ok, %UserSummary{email: ^email}} = result -> result
         {:ok, nil} = result -> result
@@ -398,8 +390,7 @@ defmodule DatadeftAuth.AWS.DynamoDB.Admin do
     with {:ok, "session"} <- Items.required_string(item, "entity_type"),
          {:ok, ^expected_user} <- Items.required_string(item, "user_id"),
          {:ok, ^expected_pk} <- Items.required_string(item, "pk"),
-         {:ok, email} <- Items.required_string(item, "email_normalized"),
-         {:ok, email} <- Email.from_normalized(email),
+         {:ok, email} <- Items.required_normalized_email(item),
          {:ok, created} <- Items.required_u64(item, "created_at_unix"),
          {:ok, expires} <- Items.required_u64(item, "expires_at_unix"),
          {:ok, revoked} <- Items.optional_u64(item, "revoked_at_unix"),
@@ -424,8 +415,7 @@ defmodule DatadeftAuth.AWS.DynamoDB.Admin do
 
     with {:ok, "user_profile"} <- Items.required_string(item, "entity_type"),
          {:ok, ^expected} <- Items.required_string(item, "user_id"),
-         {:ok, email} <- Items.required_string(item, "email_normalized"),
-         {:ok, email} <- Email.from_normalized(email),
+         {:ok, email} <- Items.required_normalized_email(item),
          {:ok, disabled} <- Items.required_bool(item, "disabled"),
          {:ok, version} <- Items.optional_u64(item, "admin_version"),
          {:ok, disabled_at} <- Items.optional_u64(item, "disabled_at_unix"),

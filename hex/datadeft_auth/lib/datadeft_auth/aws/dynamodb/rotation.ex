@@ -90,13 +90,9 @@ defmodule DatadeftAuth.AWS.DynamoDB.Rotation do
   defp rekey_items(_, _, _), do: {:error, :internal}
 
   defp rekey_item(store, item) when is_map(item) do
-    with {:ok, raw_email} <- Items.required_string(item, "email_normalized"),
-         {:ok, email} <- Email.from_normalized(raw_email),
-         {:ok, raw_id} <- Items.required_string(item, "user_id"),
-         {:ok, id} <- UserId.parse(raw_id) do
+    with {:ok, email} <- Items.required_normalized_email(item),
+         {:ok, id} <- Items.required_user_id(item) do
       put_lookup(store, email, id)
-    else
-      _ -> {:error, :internal}
     end
   end
 
