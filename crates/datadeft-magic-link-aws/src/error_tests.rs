@@ -3,6 +3,7 @@
 use std::io;
 
 use aws_sdk_dynamodb::error::{ErrorMetadata, SdkError};
+use aws_sdk_dynamodb::operation::get_item::GetItemError;
 use aws_sdk_dynamodb::operation::put_item::PutItemError;
 use aws_sdk_dynamodb::operation::transact_write_items::TransactWriteItemsError;
 use aws_sdk_dynamodb::operation::update_item::UpdateItemError;
@@ -15,7 +16,7 @@ use datadeft_magic_link_service::CommitMagicLinkAuthenticationError;
 use super::{
     AwsAdapterError, classify_authentication_cancellation_codes,
     map_admin_transact_write_items_error, map_authentication_transact_write_items_error,
-    map_put_item_error, map_update_item_error,
+    map_dynamodb_metadata, map_put_item_error, map_update_item_error,
 };
 
 fn cancellation_reason(code: &str) -> CancellationReason {
@@ -159,12 +160,12 @@ fn authentication_cancellation_mapping_rejects_impossible_and_ambiguous_layouts(
     ] {
         assert_eq!(
             classify_authentication_cancellation_codes(&[
-                Some("None"),
+                Some("ConditionalCheckFailed"),
+                Some("ConditionalCheckFailed"),
+                None,
+                Some("ConditionalCheckFailed"),
                 Some(code),
-                Some("None"),
-                Some("None"),
-                Some("None"),
-            ],),
+            ]),
             CommitMagicLinkAuthenticationError::DependencyUnavailable
         );
     }
@@ -188,12 +189,51 @@ fn authentication_cancellation_mapping_follows_the_rotation_create_layout() {
         codes[index] = Some("ConditionalCheckFailed");
         assert_eq!(classify_authentication_cancellation_codes(&codes), expected);
     }
+    assert_eq!(
+        classify_authentication_cancellation_codes(&[
+            None,
+            Some("ConditionalCheckFailed"),
+            none,
+            none,
+            none,
+            Some("ConditionalCheckFailed"),
+        ]),
+        CommitMagicLinkAuthenticationError::UserConflict
+    );
     let mut throttled = [none; 6];
     throttled[3] = Some("TransactionConflict");
     assert_eq!(
         classify_authentication_cancellation_codes(&throttled),
         CommitMagicLinkAuthenticationError::DependencyUnavailable
     );
+}
+
+#[test]
+fn read_mapper_uses_only_the_error_code() {
+    for (code, expected) in [
+        (
+            "ConditionalCheckFailed",
+            AwsAdapterError::ConditionalWriteFailed,
+        ),
+        (
+            "ConditionalCheckFailedException",
+            AwsAdapterError::ConditionalWriteFailed,
+        ),
+        (
+            "ValidationException",
+            AwsAdapterError::DependencyUnavailable,
+        ),
+        (
+            "UnknownProviderFailure",
+            AwsAdapterError::DependencyUnavailable,
+        ),
+    ] {
+        let error = GetItemError::generic(metadata(code, "ConditionalCheckFailed"));
+        assert_eq!(
+            map_dynamodb_metadata(SdkError::service_error(error, ())),
+            expected
+        );
+    }
 }
 
 #[test]

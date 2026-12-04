@@ -6,10 +6,10 @@ use aws_sdk_dynamodb::operation::get_item::GetItemOutput;
 use aws_sdk_dynamodb::types::AttributeValue;
 use datadeft_magic_link_service::{NormalizedEmail, UserId};
 
-use crate::error::{AwsAdapterError, map_get_item_error, map_put_item_error, map_scan_error};
+use crate::error::{AwsAdapterError, map_put_item_error};
 use crate::hmac_key::StorageHmacKey;
 
-use super::items::{av_s, required_s};
+use super::items::{av_s, required_normalized_email, required_user_id};
 use super::*;
 
 impl DynamoDbAuthStore {
@@ -31,12 +31,10 @@ impl DynamoDbAuthStore {
                 .set_exclusive_start_key(start_key.take())
                 .send()
                 .await
-                .map_err(map_scan_error)?;
+                .map_err(map_dynamodb_metadata)?;
             for item in output.items() {
-                let email = NormalizedEmail::from_normalized(required_s(item, "email_normalized")?)
-                    .map_err(|_| AwsAdapterError::Internal)?;
-                let user_id = UserId::parse(required_s(item, "user_id")?)
-                    .map_err(|_| AwsAdapterError::Internal)?;
+                let email = required_normalized_email(item)?;
+                let user_id = required_user_id(item)?;
                 if self.put_email_lookup_if_absent(&email, &user_id).await? {
                     written = written.saturating_add(1);
                 }
@@ -108,7 +106,7 @@ impl DynamoDbAuthStore {
             .authentication_get_item(pk_for(self.storage_hmac_keys.current())?, sk)
             .send()
             .await
-            .map_err(map_get_item_error)?;
+            .map_err(map_dynamodb_metadata)?;
         if output.item().is_none()
             && let Some(previous) = self.storage_hmac_keys.previous()
         {
@@ -116,7 +114,7 @@ impl DynamoDbAuthStore {
                 .authentication_get_item(pk_for(previous)?, sk)
                 .send()
                 .await
-                .map_err(map_get_item_error)?;
+                .map_err(map_dynamodb_metadata)?;
             if fallback.item().is_some() {
                 return Ok((fallback, true));
             }

@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 
 use aws_sdk_dynamodb::types::AttributeValue;
+use datadeft_magic_link_service::{NormalizedEmail, UserId};
 
 use crate::error::AwsAdapterError;
 
@@ -23,6 +24,19 @@ pub(super) fn required_s<'a>(
     key: &str,
 ) -> Result<&'a str, AwsAdapterError> {
     optional_s(item, key).ok_or(AwsAdapterError::Internal)
+}
+
+pub(super) fn required_user_id(
+    item: &HashMap<String, AttributeValue>,
+) -> Result<UserId, AwsAdapterError> {
+    UserId::parse(required_s(item, "user_id")?).map_err(|_| AwsAdapterError::Internal)
+}
+
+pub(super) fn required_normalized_email(
+    item: &HashMap<String, AttributeValue>,
+) -> Result<NormalizedEmail, AwsAdapterError> {
+    NormalizedEmail::from_normalized(required_s(item, "email_normalized")?)
+        .map_err(|_| AwsAdapterError::Internal)
 }
 
 pub(super) fn optional_s<'a>(

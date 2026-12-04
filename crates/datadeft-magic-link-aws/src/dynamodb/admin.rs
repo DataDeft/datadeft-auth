@@ -20,9 +20,9 @@ use super::admin_items::{
     decode_cursor, encode_cursor, item_to_admin_event, item_to_session_summary,
     item_to_user_summary, page_limit,
 };
-use super::items::{av_bool, required_s};
+use super::items::{av_bool, required_s, required_user_id};
 use super::*;
-use crate::error::{map_admin_transact_write_items_error, map_query_error};
+use crate::error::map_admin_transact_write_items_error;
 
 const AUDIT_PK_PREFIX: &str = "AUDIT#";
 const AUDIT_SK_PREFIX: &str = "EVENT#";
@@ -187,7 +187,7 @@ impl DynamoDbAuthStore {
             .authentication_get_item(Self::pk_user_id(user_id), "PROFILE")
             .send()
             .await
-            .map_err(map_get_item_error)?;
+            .map_err(map_dynamodb_metadata)?;
         let Some(item) = output.item() else {
             return Ok(None);
         };
@@ -218,7 +218,7 @@ impl AuthAdminRepository for DynamoDbAuthStore {
                 .set_exclusive_start_key(decode_cursor(cursor, None)?)
                 .send()
                 .await
-                .map_err(map_scan_error)?;
+                .map_err(map_dynamodb_metadata)?;
             Ok::<_, AwsAdapterError>(Page {
                 items: output
                     .items()
@@ -252,8 +252,7 @@ impl AuthAdminRepository for DynamoDbAuthStore {
             if required_s(item, "entity_type")? != "user_email_lookup" {
                 return Err(AwsAdapterError::Internal);
             }
-            let user_id = UserId::parse(required_s(item, "user_id")?)
-                .map_err(|_| AwsAdapterError::Internal)?;
+            let user_id = required_user_id(item)?;
             let summary = self.get_user_summary(&user_id).await?;
             if summary.as_ref().is_some_and(|user| user.email != *email) {
                 return Err(AwsAdapterError::Internal);
@@ -284,7 +283,7 @@ impl AuthAdminRepository for DynamoDbAuthStore {
                     .set_exclusive_start_key(start_key.take())
                     .send()
                     .await
-                    .map_err(map_query_error)?;
+                    .map_err(map_dynamodb_metadata)?;
                 for entry in output.items() {
                     // Index sort key: `SESSION#<created>#<session hmac>`.
                     let session_hmac = required_s(entry, "sk")?
@@ -298,7 +297,7 @@ impl AuthAdminRepository for DynamoDbAuthStore {
                         )
                         .send()
                         .await
-                        .map_err(map_get_item_error)?;
+                        .map_err(map_dynamodb_metadata)?;
                     // A legacy-TTL index row can outlive its session row.
                     let Some(item) = session.item() else {
                         continue;
@@ -339,7 +338,7 @@ impl AuthAdminRepository for DynamoDbAuthStore {
                 .set_exclusive_start_key(decode_cursor(cursor, None)?)
                 .send()
                 .await
-                .map_err(map_scan_error)?;
+                .map_err(map_dynamodb_metadata)?;
             Ok::<_, AwsAdapterError>(Page {
                 items: output
                     .items()
@@ -399,7 +398,7 @@ impl AuthAdminRepository for DynamoDbAuthStore {
                 .set_exclusive_start_key(decode_cursor(cursor, Some(&pk))?)
                 .send()
                 .await
-                .map_err(map_query_error)?;
+                .map_err(map_dynamodb_metadata)?;
             Ok::<_, AwsAdapterError>(Page {
                 items: output
                     .items()
