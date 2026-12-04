@@ -69,7 +69,8 @@ no external command. No new dependencies.
   never uses credentials expiring within 60 seconds. When none are usable, the
   caller waits for one refresh (up to 20 seconds). After a failed refresh,
   callers get `{:error, :unavailable}` at once; only the backoff retries, so
-  traffic does not add requests during an outage.
+  traffic does not add requests during an outage. Recovery after an outage, or
+  after a new SSO login, can therefore take up to 30 seconds (the longest backoff).
 - **Refresh.** 5 minutes before expiry and at least hourly. A failed refresh
   keeps serving credentials that are still usable. Each credential refresh
   from an SSO profile refreshes the SSO token at most once, including after a

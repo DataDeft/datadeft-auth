@@ -201,6 +201,8 @@ defmodule DatadeftAuth.AWS.CredentialSource do
   def handle_info({:timeout, timer, :refresh}, %{timer: timer} = state),
     do: {:noreply, refresh(state)}
 
+  # A timer set by a release before 0.8.1 still sends :refresh after an upgrade.
+  def handle_info(:refresh, state), do: {:noreply, refresh(state)}
   def handle_info(_, state), do: {:noreply, state}
 
   @impl true
@@ -225,9 +227,11 @@ defmodule DatadeftAuth.AWS.CredentialSource do
 
   defp refresh(state) do
     cancel(state.timer)
+    result = attempt(state.fetch)
+    # A fetch can take seconds: judge its expiry from when it ended.
     now = state.clock.()
 
-    case attempt(state.fetch) do
+    case result do
       {:ok, %Credentials{} = credentials, expires_at}
       when is_integer(expires_at) and expires_at - now > @usable_margin ->
         true = :ets.insert(state.name, [{:current, credentials, expires_at}, {:last_error, nil}])

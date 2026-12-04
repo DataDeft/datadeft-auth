@@ -309,16 +309,18 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
       settle(name)
       assert %{ready: false, last_error: :rejected} = CredentialSource.status(name)
 
-      # The second attempt now; the backoff puts the third 2 s away. Callers more
-      # than 1 s after a failure still must not start one of their own.
-      fire_timer(name)
+      # Fail five more times, so the next backoff retry is at least 16 s away and
+      # only a caller could start an attempt during this test. Callers more than
+      # 1 s after a failure still must not.
+      for _ <- 1..5, do: fire_timer(name)
+      attempts = Agent.get(ctx.calls, & &1)
       Process.sleep(1_100)
       results = concurrently(20, fn -> CredentialSource.fetch(name) end)
       assert Enum.all?(results, &(&1 == {:error, :unavailable}))
-      assert Agent.get(ctx.calls, & &1) == 2
+      assert Agent.get(ctx.calls, & &1) == attempts
     end
 
-    test "a timer that fired before it was cancelled starts no extra refresh", ctx do
+    test "only the current timer refreshes, and a timer from 0.8.0 still does", ctx do
       name = start_source(ctx, source: :ecs_task_role, ecs_relative_uri: "/x")
       assert {:ok, %{access_key_id: "Key1"}} = CredentialSource.fetch(name)
 
@@ -328,6 +330,22 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
 
       fire_timer(name)
       assert Agent.get(ctx.calls, & &1) == 2
+
+      send(Process.whereis(name), :refresh)
+      settle(name)
+      assert Agent.get(ctx.calls, & &1) == 3
+    end
+
+    test "the expiry check uses the time the fetch ended", ctx do
+      # The fetch takes 12 s and returns credentials ending 70 s after it began.
+      http = fn :get, _, _, _, _ ->
+        started = Agent.get_and_update(ctx.clock, &{&1, &1 + 12})
+        {:ok, 200, [], instance_json("Slow", started + 70)}
+      end
+
+      name = start_source(%{ctx | http: http}, source: :ecs_task_role, ecs_relative_uri: "/x")
+      assert {:error, :unavailable} = CredentialSource.fetch(name)
+      assert CredentialSource.status(name).last_error == :expired
     end
 
     test "a rejection refreshes only while the rejected credentials are still current", ctx do
@@ -705,6 +723,8 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
       for {answer, reason} <- [
             {{:error, :timeout}, :unreachable},
             {{:ok, 429, [], "{}"}, :rejected},
+            {{:ok, 400, [], ~s({"error":"slow_down"})}, :rejected},
+            {{:ok, 400, [{"x-amzn-errortype", "SlowDownException:"}], "{}"}, :rejected},
             {{:ok, 500, [], "{}"}, :rejected},
             {{:ok, 200, [], "not json"}, :invalid_response}
           ] do

@@ -300,8 +300,10 @@ defmodule DatadeftAuth.AWS.CredentialSource.SSOProfile do
         {:ok, 200, _, response} ->
           created_token(response)
 
-        {:ok, status, _, _} when status in 400..499 and status != 429 ->
-          {:error, :sso_login_required}
+        {:ok, status, headers, response} when status in 400..499 ->
+          if throttled?(status, headers, response),
+            do: {:error, :rejected},
+            else: {:error, :sso_login_required}
 
         {:ok, _, _, _} ->
           {:error, :rejected}
@@ -313,6 +315,14 @@ defmodule DatadeftAuth.AWS.CredentialSource.SSOProfile do
           {:error, :unreachable}
       end
     end
+  end
+
+  # SSO OIDC throttles with 400 SlowDownException ("slow_down") as well as 429.
+  defp throttled?(429, _, _), do: true
+
+  defp throttled?(_, headers, response) do
+    Enum.any?(headers, &match?({"x-amzn-errortype", "SlowDownException" <> _}, &1)) or
+      match?({:ok, %{"error" => "slow_down"}}, Jason.decode(response))
   end
 
   # Returns the access token, the rotated refresh token (or nil) and the lifetime.
