@@ -667,10 +667,13 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
       expiring =
         Map.merge(@refresh_fields, %{"accessToken" => "expiring", "expiresAt" => iso(@now + 120)})
 
-      # The refresh succeeds, or fails while the cached token is still usable.
-      for {oidc_answer, rejected_token} <- [
-            {{:ok, 200, [], ~s({"accessToken":"renewed","expiresIn":3600})}, "renewed"},
-            {{:ok, 500, [], "{}"}, "expiring"}
+      # A 401 after falling back to the cached token must not hide a failed refresh.
+      for {oidc_answer, rejected_token, reason} <- [
+            {{:ok, 200, [], ~s({"accessToken":"renewed","expiresIn":3600})}, "renewed",
+             :sso_login_required},
+            {{:ok, 400, [], "{}"}, "expiring", :sso_login_required},
+            {{:ok, 500, [], "{}"}, "expiring", :rejected},
+            {{:error, :timeout}, "expiring", :unreachable}
           ] do
         cache(dir, "corp", expiring)
 
@@ -684,7 +687,7 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
             {:ok, 401, [], "{}"}
         end
 
-        assert SSOProfile.fetch(profile, http, fn -> @now end) == {:error, :sso_login_required}
+        assert SSOProfile.fetch(profile, http, fn -> @now end) == {:error, reason}
         assert_received :refresh
         assert_received :portal
         refute_received _

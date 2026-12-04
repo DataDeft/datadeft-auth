@@ -72,12 +72,17 @@ defmodule DatadeftAuth.AWS.CredentialSource.SSOProfile do
 
     with {:ok, cache, expires} <- read_cache(profile.cache),
          refresh_due? = profile.refreshable and expires - now <= @refresh_window,
-         {:ok, token} <- token(profile, cache, expires, refresh_due?, http, now) do
+         {:ok, token, refresh_error} <- token(profile, cache, expires, refresh_due?, http, now) do
       # One fetch refreshes at most once: only a token that was not just
       # refreshed is refreshed after the portal rejects it.
       retry? = profile.refreshable and not refresh_due?
 
       case role_credentials(profile, token, http) do
+        # The old token was rejected, but a transient refresh failure is not
+        # evidence that the refresh grant needs a new login.
+        {:error, :sso_login_required} when not is_nil(refresh_error) ->
+          refresh_error
+
         {:error, :sso_login_required} when retry? ->
           with {:ok, token} <- refresh(profile, cache, http, now),
                do: role_credentials(profile, token, http)
@@ -230,13 +235,13 @@ defmodule DatadeftAuth.AWS.CredentialSource.SSOProfile do
     cond do
       refresh_due? ->
         case refresh(profile, cache, http, now) do
-          {:ok, token} -> {:ok, token}
-          _ when usable? -> {:ok, cache["accessToken"]}
+          {:ok, token} -> {:ok, token, nil}
+          error when usable? -> {:ok, cache["accessToken"], error}
           error -> error
         end
 
       usable? ->
-        {:ok, cache["accessToken"]}
+        {:ok, cache["accessToken"], nil}
 
       true ->
         {:error, :sso_login_required}
