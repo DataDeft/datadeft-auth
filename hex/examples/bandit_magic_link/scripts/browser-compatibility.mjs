@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 import { chromium } from "playwright";
 
 const repo = fileURLToPath(new URL("../../../../", import.meta.url));
@@ -29,6 +30,7 @@ const timeout = 15_000;
 let origin;
 let scratch;
 let browser;
+let lostCommitAttempts;
 let phase = "initialize the harness";
 
 class CheckFailed extends Error {}
@@ -72,6 +74,34 @@ const proxy = createServer((incoming, outgoing) => {
   incoming.pipe(upstream);
 });
 
+// Only the fixture servers use this loopback proxy. Setup and storage
+// assertions talk directly to the disposable DynamoDB Local container.
+const dynamoProxy = createServer((incoming, outgoing) => {
+  const attempts =
+    incoming.headers["x-amz-target"] === "DynamoDB_20120810.TransactWriteItems" ? lostCommitAttempts : undefined;
+  const chunks = [];
+  if (attempts) incoming.on("data", (chunk) => chunks.push(chunk));
+  const upstream = request(endpoint, { method: incoming.method, headers: incoming.headers }, (reply) => {
+    reply.on("error", () => outgoing.destroy());
+    if (attempts) {
+      attempts.push({ status: reply.statusCode, body: Buffer.concat(chunks) });
+      if (reply.statusCode === 200) {
+        // Drop the reply only after DynamoDB confirms the transaction.
+        reply.once("end", () => outgoing.destroy());
+        reply.resume();
+        return;
+      }
+    }
+    outgoing.writeHead(reply.statusCode, reply.headers);
+    reply.pipe(outgoing);
+  });
+  upstream.setTimeout(timeout, () => upstream.destroy());
+  upstream.on("error", () => outgoing.destroy());
+  incoming.on("error", () => upstream.destroy());
+  outgoing.on("close", () => upstream.destroy());
+  incoming.pipe(upstream);
+});
+
 function fixture(name, program, args, options) {
   const child = spawn(program, args, { ...options, detached: true, stdio: ["ignore", "pipe", "ignore"] });
   children.push(child);
@@ -109,8 +139,10 @@ async function cleanup() {
     await browser?.close();
   } finally {
     children.forEach((child) => stop(child, "SIGKILL"));
-    proxy.closeAllConnections();
-    if (proxy.listening) await new Promise((resolve) => proxy.close(resolve));
+    for (const server of [proxy, dynamoProxy]) {
+      server.closeAllConnections();
+      if (server.listening) await new Promise((resolve) => server.close(resolve));
+    }
     if (scratch) await rm(scratch, { recursive: true, force: true });
   }
 }
@@ -180,6 +212,10 @@ async function requestLink(page, backend) {
   await page.getByLabel("Accept the demo privacy policy").check();
   await page.getByRole("button", { name: "Request sign-in link" }).click();
   await page.getByText("Request accepted.", { exact: false }).waitFor();
+  return latestLink(backend);
+}
+
+async function latestLink(backend) {
   if (backend === bandit) {
     const link = (await readFile(join(scratch, "inbox.txt"), "utf8")).trim();
     const parsed = new URL(link);
@@ -189,7 +225,7 @@ async function requestLink(page, backend) {
     );
     return link;
   }
-  const inbox = await fetch(`http://${loopback}:${fixtures.axum}/dev/latest-magic-link`, {
+  const inbox = await fetch(`http://${loopback}:${fixtures[backend]}/dev/latest-magic-link`, {
     redirect: "error",
     signal: AbortSignal.timeout(timeout),
   });
@@ -292,6 +328,79 @@ async function admitAcrossRoll(page, context, minter, validator) {
   check(proof?.value.startsWith("v1.browser-new."), `${validator} did not mint the proof with the active key`);
 }
 
+async function checkLostCommitReply(backend, email) {
+  const context = await newContext();
+  try {
+    const page = await context.newPage();
+    phase = `request the synthetic lost-reply link for ${backend}`;
+    // The Bandit mailbox only delivers the demo account. Use the Axum fake
+    // outbox for these distinct accounts so the earlier tests' limits don't apply.
+    routes.set(requestPath, rollingAxum);
+    routes.set(openPath, backend);
+    routes.set(statePath, backend);
+    routes.set(consumePath, backend);
+
+    check((await page.goto(origin + "/")).status() === 200, "request page did not load");
+    await admitAcrossRoll(page, context, axum, rollingBandit);
+    const requested = await page.evaluate(
+      async ({ path, email }) => {
+        const response = await fetch(path, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ email, terms_accepted: true, privacy_accepted: true }),
+        });
+        return response.status;
+      },
+      { path: requestPath, email },
+    );
+    check(requested === 200, "lost-reply fixture could not request a link");
+
+    phase = `land the lost-reply link on ${backend}`;
+    await page.goto(await latestLink(rollingAxum));
+    check(page.url() === origin + confirmPath, "lost-reply fixture could not land");
+    const button = page.getByRole("button", { name: "Continue sign in" });
+    await button.waitFor();
+    const flow = await cookie(context, "dd_auth_confirm");
+    check(flow && !(await cookie(context, "dd_session")), "expected only a flow cookie before confirmation");
+    const before = await countRows("SESSION#");
+    const attempts = [];
+    lostCommitAttempts = attempts;
+    phase = `submit the confirmation and drop the commit replies on ${backend}`;
+    const [response] = await Promise.all([
+      page.waitForResponse((reply) => reply.url() === origin + consumePath && reply.request().method() === "POST"),
+      button.click(),
+    ]);
+    lostCommitAttempts = undefined;
+
+    phase = `verify the unconfirmed transaction on ${backend}`;
+    const statuses = attempts.map(({ status }) => status);
+    check(
+      statuses.length === 3 && statuses.every((status) => status === 200),
+      `${backend}: expected three successful commit requests, got [${statuses.join(", ")}]; HTTP ${response.status()}`,
+    );
+    const [first, ...retries] = attempts.map(({ body }) => JSON.parse(body.toString("utf8")));
+    check(typeof first.ClientRequestToken === "string" && first.ClientRequestToken.length > 0, "missing request token");
+    check(
+      retries.every((retry) => isDeepStrictEqual(retry, first)),
+      "commit retry changed the transaction or token",
+    );
+    check((await countRows("SESSION#")) === before + 1, "lost replies did not leave exactly one new session");
+
+    check(response.status() === 503, "unconfirmed login did not fail closed");
+    check((await response.headerValue("cache-control")) === "no-store", "unconfirmed login was cacheable");
+    const setCookies = await response.headerValues("set-cookie");
+    check(!setCookies.some((header) => header.startsWith("dd_session=")), "unconfirmed login sent a session cookie");
+    check(!(await cookie(context, "dd_session")), "unconfirmed login minted a session cookie");
+    check(
+      (await cookie(context, "dd_auth_confirm"))?.value === flow.value,
+      "unconfirmed login changed the flow cookie",
+    );
+  } finally {
+    lostCommitAttempts = undefined;
+    await context.close();
+  }
+}
+
 async function rejectReplay({ flow, confirmation }, backends) {
   for (const backend of backends) {
     routes.set(consumePath, backend);
@@ -314,6 +423,10 @@ try {
     proxy.listen(0, loopback, resolve);
   });
   origin = `http://${loopback}:${proxy.address().port}`;
+  await new Promise((resolve, reject) => {
+    dynamoProxy.once("error", reject);
+    dynamoProxy.listen(0, loopback, resolve);
+  });
   scratch = await mkdtemp(join(tmpdir(), "dd-auth-browser-"));
   const active = await secretDocument("browser-old");
   await ddb("CreateTable", {
@@ -329,6 +442,7 @@ try {
   const env = {
     ...process.env,
     MIX_ENV: "test",
+    DYNAMODB_LOCAL_ENDPOINT: `http://${loopback}:${dynamoProxy.address().port}`,
     DD_BROWSER_ORIGIN: origin,
     DD_BROWSER_TABLE: table,
     DD_BROWSER_TMP: scratch,
@@ -446,8 +560,14 @@ try {
   ]) {
     await admitAcrossRoll(rolledPage, rolled, minter, validator);
   }
+  for (const [backend, email] of [
+    [rollingAxum, "lost-axum@example.test"],
+    [rollingBandit, "lost-bandit@example.test"],
+  ]) {
+    await checkLostCommitReply(backend, email);
+  }
   console.log(
-    "Chromium: both handoffs, rolling keys, PoW secret rotation, shared proof exhaustion and cross-server logout passed.",
+    "Chromium: handoffs, rotation, proof exhaustion, cross-server logout and unconfirmed commits on both servers passed.",
   );
 } catch (error) {
   // Never dump Playwright errors or fixture logs: either can contain bearers.

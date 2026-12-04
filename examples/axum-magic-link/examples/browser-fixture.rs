@@ -19,7 +19,7 @@ mod util;
 
 use std::{env, error::Error, fs};
 
-use aws_sdk_dynamodb::config::{Credentials, Region};
+use aws_sdk_dynamodb::config::{Credentials, Region, retry::RetryConfig};
 use datadeft_magic_link_aws::{DynamoDbAuthStore, LoadedAuthSecrets};
 
 type AppResult<T> = Result<T, Box<dyn Error + Send + Sync>>;
@@ -54,6 +54,8 @@ async fn main() -> AppResult<()> {
             None,
             "browser-fixture",
         ))
+        // The test observes service retries, not SDK transport retries.
+        .retry_config(RetryConfig::disabled())
         .endpoint_url(endpoint)
         .build();
     let client = aws_sdk_dynamodb::Client::from_conf(config);
