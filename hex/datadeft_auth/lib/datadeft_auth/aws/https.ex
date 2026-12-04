@@ -1,6 +1,11 @@
 defmodule DatadeftAuth.AWS.HTTPS do
   @moduledoc false
 
+  # The package's only :httpc wrapper. Every request opens a dedicated
+  # connection (httpc does so when per-request socket options are set, so
+  # authenticated POSTs never queue on pooled sockets), never follows a
+  # redirect and, on supported inets, never retries.
+
   # Older inets transparently repeats a POST after 503 + Retry-After and
   # does not expose an option to disable it. 9.6.1 is the verified floor.
   # Client.new/3 checks this once before handing out post/3.
@@ -17,33 +22,36 @@ defmodule DatadeftAuth.AWS.HTTPS do
 
   def supported?(_), do: false
 
-  def post("https://" <> _ = url, headers, body) do
-    {{"content-type", type}, headers} = List.keytake(headers, "content-type", 0)
-    request = {String.to_charlist(url), charlists(headers), String.to_charlist(type), body}
-
-    case :httpc.request(
-           :post,
-           request,
-           [
-             timeout: 10_000,
-             connect_timeout: 3_000,
-             autoredirect: false,
-             autoretry: 0,
-             ssl: ssl_options()
-           ],
-           # httpc opens a dedicated non-persistent connection when per-request
-           # socket options are set. Do not queue authenticated POSTs on pooled sockets.
-           body_format: :binary,
-           socket_opts: [nodelay: true]
-         ) do
-      {:ok, {{_, status, _}, headers, response}} -> {:ok, status, normalize(headers), response}
-      _ -> {:error, :unavailable}
-    end
-  end
+  # The built-in transport for signed AWS API calls. It uses the default httpc
+  # profile, so an application's egress proxy settings apply.
+  def post("https://" <> _ = url, headers, body),
+    do: request(:post, url, headers, body, timeout: 10_000, connect_timeout: 3_000)
 
   def post(_, _, _), do: {:error, :unavailable}
 
-  # Shared with the credential source's own httpc profile.
+  # Options: `:profile` (default `:default`), `:timeout` and `:connect_timeout`
+  # in milliseconds, which add up, and `:max_body` in bytes (default no limit).
+  def request(method, url, headers, body, opts) do
+    profile = Keyword.get(opts, :profile, :default)
+
+    with :ok <- start_profile(profile),
+         {:ok, {{_, status, _}, response_headers, response}} <-
+           :httpc.request(
+             method,
+             httpc_request(method, url, headers, body),
+             http_options(url, opts),
+             [body_format: :binary, socket_opts: [nodelay: true]],
+             profile
+           ),
+         true <- is_nil(opts[:max_body]) or byte_size(response) <= opts[:max_body] do
+      {:ok, status, normalize(response_headers), response}
+    else
+      _ -> {:error, :unavailable}
+    end
+  catch
+    _, _ -> {:error, :unavailable}
+  end
+
   def ssl_options do
     [
       verify: :verify_peer,
@@ -52,10 +60,44 @@ defmodule DatadeftAuth.AWS.HTTPS do
     ]
   end
 
-  def charlists(headers),
+  defp start_profile(:default), do: :ok
+
+  defp start_profile(profile) do
+    case :inets.start(:httpc, profile: profile) do
+      {:ok, _} -> :ok
+      {:error, {:already_started, _}} -> :ok
+      _ -> {:error, :unavailable}
+    end
+  end
+
+  defp http_options(url, opts) do
+    base = [
+      timeout: opts[:timeout],
+      connect_timeout: opts[:connect_timeout],
+      autoredirect: false
+    ]
+
+    base = if supported?(), do: [{:autoretry, 0} | base], else: base
+    if String.starts_with?(url, "https://"), do: [{:ssl, ssl_options()} | base], else: base
+  end
+
+  # A request with a body takes its content type out of the headers.
+  defp httpc_request(:get, url, headers, _body), do: {String.to_charlist(url), charlists(headers)}
+
+  defp httpc_request(_, url, headers, body) do
+    {type, headers} =
+      case List.keytake(headers, "content-type", 0) do
+        {{_, type}, rest} -> {type, rest}
+        nil -> {"application/octet-stream", headers}
+      end
+
+    {String.to_charlist(url), charlists(headers), String.to_charlist(type), body}
+  end
+
+  defp charlists(headers),
     do: Enum.map(headers, fn {k, v} -> {String.to_charlist(k), String.to_charlist(v)} end)
 
-  def normalize(headers) do
+  defp normalize(headers) do
     Enum.map(headers, fn {key, value} ->
       {key |> List.to_string() |> String.downcase(:ascii), List.to_string(value)}
     end)

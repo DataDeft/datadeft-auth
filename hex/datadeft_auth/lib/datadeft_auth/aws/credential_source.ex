@@ -27,13 +27,14 @@ defmodule DatadeftAuth.AWS.CredentialSource do
 
       {:ok, client} = DatadeftAuth.AWS.Client.new("eu-central-1", MyApp.AwsCredentials)
 
-  Credentials are fetched when the process starts, refreshed 5 minutes before
-  they expire, and retried with backoff while the current ones stay usable.
-  A request finds them in an ETS table without any I/O. Credentials expiring
-  within 60 seconds are never handed out; when none are usable, the caller
-  waits for one refresh at a time and otherwise gets `{:error, :unavailable}`.
-  A bad configuration fails `start_link/1`; a source that is temporarily
-  unreachable does not.
+  Credentials are fetched when the process starts and refreshed 5 minutes
+  before they expire. A failed refresh is retried with backoff (1 s doubling
+  to 30 s) while the current credentials stay usable. A request finds them in
+  an ETS table without any I/O. Credentials expiring within 60 seconds are
+  never handed out. When none are usable, callers wait for one refresh at a
+  time; after a failed refresh they get `{:error, :unavailable}` at once until
+  a backoff retry succeeds. A bad configuration fails `start_link/1`; a source
+  that is temporarily unreachable does not.
   """
 
   use GenServer
@@ -46,7 +47,7 @@ defmodule DatadeftAuth.AWS.CredentialSource do
   @min_interval 30_000
   @max_interval 3_600_000
   @retry_cap 30_000
-  @retry_pause_ms 1_000
+  # A refresh makes at most three requests of at most 5 s each.
   @call_timeout 20_000
 
   @type name :: atom()
@@ -139,8 +140,9 @@ defmodule DatadeftAuth.AWS.CredentialSource do
 
   @doc """
   Non-secret state for health checks: whether usable credentials are cached,
-  their expiry, and the last refresh failure reason, if any. Reads the cache
-  table, so it answers at once even while a refresh is in progress.
+  their expiry, and the last refresh failure reason, if any (see
+  AWS-CREDENTIALS.md for the reasons). Reads the cache table, so it answers at
+  once even while a refresh is in progress.
   """
   @spec status(name()) :: %{
           ready: boolean(),
@@ -187,15 +189,7 @@ defmodule DatadeftAuth.AWS.CredentialSource do
     ^name = :ets.new(name, [:named_table, :protected, read_concurrency: true])
     true = :ets.insert(name, [{:clock, clock}, {:last_error, nil}])
 
-    state = %{
-      name: name,
-      fetch: fetch,
-      clock: clock,
-      timer: nil,
-      failures: 0,
-      last_failure_ms: nil
-    }
-
+    state = %{name: name, fetch: fetch, clock: clock, timer: nil, failures: 0}
     {:ok, state, {:continue, :refresh}}
   end
 
@@ -203,18 +197,19 @@ defmodule DatadeftAuth.AWS.CredentialSource do
   def handle_continue(:refresh, state), do: {:noreply, refresh(state)}
 
   @impl true
-  def handle_info(:refresh, state), do: {:noreply, refresh(state)}
+  # Only the current timer refreshes; a cancelled one may already have fired.
+  def handle_info({:timeout, timer, :refresh}, %{timer: timer} = state),
+    do: {:noreply, refresh(state)}
+
   def handle_info(_, state), do: {:noreply, state}
 
   @impl true
-  # Callers queue here, so only one refresh runs. A refresh that just failed is
-  # not repeated for every waiting caller.
+  # Callers queue here, so only one refresh runs. After a failure only the
+  # backoff timer retries, so traffic never speeds up the retries.
   def handle_call(:refresh_if_needed, _from, state) do
-    cond do
-      cached(state.name) != :miss -> {:reply, :ok, state}
-      recently_failed?(state) -> {:reply, :ok, state}
-      true -> {:reply, :ok, refresh(state)}
-    end
+    if cached(state.name) == :miss and state.failures == 0,
+      do: {:reply, :ok, refresh(state)},
+      else: {:reply, :ok, state}
   end
 
   def handle_call({:rejected, credentials}, _from, state) do
@@ -239,19 +234,14 @@ defmodule DatadeftAuth.AWS.CredentialSource do
         # Refresh at least hourly, whatever expiry the source reports.
         delay = (expires_at - @refresh_before - now) * 1_000
         delay = delay |> max(@min_interval) |> min(@max_interval)
-        schedule(%{state | failures: 0, last_failure_ms: nil}, delay)
+        schedule(%{state | failures: 0}, delay)
 
       result ->
         failures = state.failures + 1
         true = :ets.insert(state.name, {:last_error, reason(result)})
-
-        state = %{
-          state
-          | failures: failures,
-            last_failure_ms: System.monotonic_time(:millisecond)
-        }
-
-        schedule(state, min(1_000 * Integer.pow(2, min(failures - 1, 5)), @retry_cap))
+        # 1 s, doubling to 30 s.
+        delay = min(1_000 * Integer.pow(2, min(failures - 1, 5)), @retry_cap)
+        schedule(%{state | failures: failures}, delay)
     end
   end
 
@@ -265,15 +255,10 @@ defmodule DatadeftAuth.AWS.CredentialSource do
   defp reason({:ok, _, _}), do: :expired
   defp reason(_), do: :unavailable
 
-  defp recently_failed?(%{last_failure_ms: nil}), do: false
-
-  defp recently_failed?(%{last_failure_ms: at}),
-    do: System.monotonic_time(:millisecond) - at < @retry_pause_ms
-
-  defp schedule(state, delay), do: %{state | timer: Process.send_after(self(), :refresh, delay)}
+  defp schedule(state, delay), do: %{state | timer: :erlang.start_timer(delay, self(), :refresh)}
 
   defp cancel(nil), do: :ok
-  defp cancel(timer), do: Process.cancel_timer(timer)
+  defp cancel(timer), do: :erlang.cancel_timer(timer)
 
   @doc false
   def now, do: System.os_time(:second)

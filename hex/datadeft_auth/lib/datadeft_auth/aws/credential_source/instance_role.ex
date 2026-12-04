@@ -3,6 +3,9 @@ defmodule DatadeftAuth.AWS.CredentialSource.InstanceRole do
 
   # The configured source selects one endpoint. An ECS lookup must never
   # fall back to EC2, which could return the host's role on ECS-on-EC2.
+  #
+  # Errors: `:unreachable` without an HTTP response, `:rejected` for a status
+  # other than 200, `:invalid_response` for a body that is not credentials.
 
   alias DatadeftAuth.AWS.Credentials
 
@@ -10,8 +13,10 @@ defmodule DatadeftAuth.AWS.CredentialSource.InstanceRole do
   @imds "http://169.254.169.254"
   @credentials_path "/latest/meta-data/iam/security-credentials/"
   @timeout 2_000
+  # The token is used only for this lookup's two requests.
+  @imds_token_ttl "60"
   @path ~r/\A\/[\x21-\x7e]{0,1023}\z/
-  @role ~r/\A[\w+=,.@-]{1,128}\z/
+  @role ~r/\A[\w+=,.@-]{1,64}\z/
   @imds_token ~r/\A[\x21-\x7e]{1,1024}\z/
   @ecs_path_var "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI"
   @container_markers [
@@ -20,6 +25,8 @@ defmodule DatadeftAuth.AWS.CredentialSource.InstanceRole do
     "AWS_CONTAINER_CREDENTIALS_FULL_URI",
     "AWS_WEB_IDENTITY_TOKEN_FILE"
   ]
+
+  @type error :: {:error, :unreachable | :rejected | :invalid_response}
 
   # Reject known container environments, even if a marker is empty.
   # These markers never select a different provider.
@@ -36,56 +43,55 @@ defmodule DatadeftAuth.AWS.CredentialSource.InstanceRole do
 
   def ecs_path(_), do: {:error, :invalid_config}
 
-  @spec fetch_ecs(binary(), function()) ::
-          {:ok, Credentials.t(), non_neg_integer()} | {:error, :unavailable}
+  @spec fetch_ecs(binary(), function()) :: {:ok, Credentials.t(), non_neg_integer()} | error()
   def fetch_ecs(path, http) do
-    with {:ok, 200, _, body} <- http.(:get, @ecs <> path, [], "", @timeout),
-         {:ok, %{} = document} <- Jason.decode(body) do
-      credentials(document)
-    else
-      _ -> {:error, :unavailable}
-    end
+    with {:ok, body} <- body(http.(:get, @ecs <> path, [], "", @timeout)),
+         {:ok, document} <- decode(body),
+         do: credentials(document)
   end
 
   # IMDSv2 only: no metadata request is made without a session token.
-  @spec fetch_ec2(function()) ::
-          {:ok, Credentials.t(), non_neg_integer()} | {:error, :unavailable}
+  @spec fetch_ec2(function()) :: {:ok, Credentials.t(), non_neg_integer()} | error()
   def fetch_ec2(http) do
     with {:ok, token} <- fetch_token(http),
          {:ok, roles} <- metadata_get(http, @credentials_path, token),
          {:ok, role} <- first_role(roles),
          {:ok, body} <- metadata_get(http, @credentials_path <> role, token),
-         {:ok, %{"Code" => "Success"} = document} <- Jason.decode(body) do
+         {:ok, document} <- decode(body),
+         :ok <- imds_success(document) do
       credentials(document)
-    else
-      _ -> {:error, :unavailable}
     end
   end
 
   defp fetch_token(http) do
-    headers = [{"x-aws-ec2-metadata-token-ttl-seconds", "21600"}]
+    headers = [{"x-aws-ec2-metadata-token-ttl-seconds", @imds_token_ttl}]
 
-    with {:ok, 200, _, token} <- http.(:put, @imds <> "/latest/api/token", headers, "", @timeout),
-         true <- Regex.match?(@imds_token, token) do
-      {:ok, token}
-    else
-      _ -> {:error, :unavailable}
+    with {:ok, token} <- body(http.(:put, @imds <> "/latest/api/token", headers, "", @timeout)) do
+      if Regex.match?(@imds_token, token), do: {:ok, token}, else: {:error, :invalid_response}
     end
   end
 
-  defp metadata_get(http, path, token) do
-    headers = [{"x-aws-ec2-metadata-token", token}]
+  defp metadata_get(http, path, token),
+    do: body(http.(:get, @imds <> path, [{"x-aws-ec2-metadata-token", token}], "", @timeout))
 
-    case http.(:get, @imds <> path, headers, "", @timeout) do
-      {:ok, 200, _, body} -> {:ok, body}
-      _ -> {:error, :unavailable}
-    end
-  end
+  defp body({:ok, 200, _, body}), do: {:ok, body}
+  defp body({:ok, _, _, _}), do: {:error, :rejected}
+  defp body(_), do: {:error, :unreachable}
 
   defp first_role(roles) do
     role = roles |> String.split(["\r\n", "\n"], trim: true) |> List.first("") |> String.trim()
-    if Regex.match?(@role, role), do: {:ok, role}, else: {:error, :unavailable}
+    if Regex.match?(@role, role), do: {:ok, role}, else: {:error, :invalid_response}
   end
+
+  defp decode(body) do
+    case Jason.decode(body) do
+      {:ok, %{} = document} -> {:ok, document}
+      _ -> {:error, :invalid_response}
+    end
+  end
+
+  defp imds_success(%{"Code" => "Success"}), do: :ok
+  defp imds_success(_), do: {:error, :invalid_response}
 
   defp credentials(%{
          "AccessKeyId" => access,
@@ -98,9 +104,9 @@ defmodule DatadeftAuth.AWS.CredentialSource.InstanceRole do
          {:ok, expires_at, _} <- DateTime.from_iso8601(expiration) do
       {:ok, credentials, DateTime.to_unix(expires_at)}
     else
-      _ -> {:error, :unavailable}
+      _ -> {:error, :invalid_response}
     end
   end
 
-  defp credentials(_), do: {:error, :unavailable}
+  defp credentials(_), do: {:error, :invalid_response}
 end
