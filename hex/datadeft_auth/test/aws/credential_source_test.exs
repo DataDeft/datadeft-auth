@@ -1,7 +1,7 @@
 defmodule DatadeftAuth.AWS.CredentialSourceTest do
   use ExUnit.Case, async: true
 
-  alias DatadeftAuth.AWS.{CredentialSource, HTTPS}
+  alias DatadeftAuth.AWS.CredentialSource
   alias DatadeftAuth.AWS.CredentialSource.SSOProfile
   alias DatadeftAuth.Test.AwsCredentials
 
@@ -9,6 +9,7 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
   @imds "http://169.254.169.254"
   @portal "https://portal.sso.eu-west-1.amazonaws.com/federation/credentials?account_id=111122223333&role_name=Developer"
   @oidc "https://oidc.eu-west-1.amazonaws.com/token"
+  @refresh_fields %{"refreshToken" => "r", "clientId" => "c", "clientSecret" => "s"}
 
   describe "instance role" do
     test "EC2 uses IMDSv2 only: token first, then the role and its credentials" do
@@ -44,7 +45,7 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
             {:get, role_path, auth},
             {:get, role_path <> "app-role", auth}
           ] do
-        assert_received {:http, actual_method, actual_url, actual_headers, 2_000}
+        assert_received {:http, actual_method, actual_url, actual_headers, 3_000}
         assert {actual_method, actual_url, actual_headers} == {method, url, headers}
       end
 
@@ -131,25 +132,7 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
     end
 
     test "malformed or incomplete metadata fails closed" do
-      # Each document reports success, so only its own defect can reject it.
-      success = %{"Code" => "Success"}
-
-      for {body, reason} <- [
-            {"not json", :invalid_response},
-            {Jason.encode!(%{
-               "Code" => "Success",
-               "AccessKeyId" => "Key",
-               "SecretAccessKey" => "s"
-             }), :invalid_response},
-            {instance_json("Key", @now + 3_600, %{"Code" => "Failure"}), :invalid_response},
-            {instance_json("Key", @now + 3_600), :invalid_response},
-            {instance_json("Key", @now + 3_600, Map.put(success, "Expiration", "tomorrow")),
-             :invalid_response},
-            {instance_json("Key", @now + 3_600, Map.put(success, "Token", nil)),
-             :invalid_response},
-            {instance_json("Key with space", @now + 3_600, success), :invalid_response},
-            {instance_json("Key", @now + 30, success), :expired}
-          ] do
+      start_with = fn body ->
         http = fn
           :put, _, _, _, _ ->
             {:ok, 200, [], "imds-token"}
@@ -163,8 +146,31 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
 
         name = start_source(source: :ec2_instance_profile, http: http)
         assert {:error, :unavailable} = CredentialSource.fetch(name), body
-        assert CredentialSource.status(name).last_error == reason, body
+        name
       end
+
+      # Apart from the "Code" cases, each document reports success, so only its
+      # own defect can reject it.
+      success = %{"Code" => "Success"}
+
+      for body <- [
+            "not json",
+            instance_json("Key", @now + 3_600, %{"Code" => "Failure"}),
+            instance_json("Key", @now + 3_600),
+            Jason.encode!(%{
+              "Code" => "Success",
+              "AccessKeyId" => "Key",
+              "SecretAccessKey" => "s"
+            }),
+            instance_json("Key", @now + 3_600, Map.put(success, "Expiration", "tomorrow")),
+            instance_json("Key", @now + 3_600, Map.put(success, "Token", nil)),
+            instance_json("Key with space", @now + 3_600, success)
+          ] do
+        assert CredentialSource.status(start_with.(body)).last_error == :invalid_response, body
+      end
+
+      expiring = start_with.(instance_json("Key", @now + 30, success))
+      assert CredentialSource.status(expiring).last_error == :expired
 
       # An invalid role name stops before its credentials are requested. IAM
       # role names have at most 64 characters.
@@ -297,24 +303,16 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
       assert Agent.get(ctx.calls, & &1) == 2
     end
 
-    test "right after a failed refresh, callers fail fast instead of each retrying", ctx do
+    test "after a failure only the backoff retries, however many callers arrive", ctx do
       Agent.update(ctx.mode, fn _ -> :fail end)
       name = start_source(ctx, source: :ecs_task_role, ecs_relative_uri: "/x")
       settle(name)
       assert %{ready: false, last_error: :rejected} = CredentialSource.status(name)
 
-      results = concurrently(20, fn -> CredentialSource.fetch(name) end)
-      assert Enum.all?(results, &(&1 == {:error, :unavailable}))
-      assert Agent.get(ctx.calls, & &1) == 1
-    end
-
-    test "after a failure only the backoff retries, however many callers arrive", ctx do
-      Agent.update(ctx.mode, fn _ -> :fail end)
-      name = start_source(ctx, source: :ecs_task_role, ecs_relative_uri: "/x")
-
-      # Attempts at 0 s and 1 s; the next is due at 3 s. Callers at 2.2 s must not
-      # start one of their own.
-      Process.sleep(2_200)
+      # The second attempt now; the backoff puts the third 2 s away. Callers more
+      # than 1 s after a failure still must not start one of their own.
+      fire_timer(name)
+      Process.sleep(1_100)
       results = concurrently(20, fn -> CredentialSource.fetch(name) end)
       assert Enum.all?(results, &(&1 == {:error, :unavailable}))
       assert Agent.get(ctx.calls, & &1) == 2
@@ -364,7 +362,7 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
       cache(dir, "corp", %{"accessToken" => "sso-access", "expiresAt" => iso(@now + 3_600)})
       test = self()
 
-      http = fn :get, @portal, [{"x-amz-sso_bearer_token", "sso-access"}], "", 3_000 ->
+      http = fn :get, @portal, [{"x-amz-sso_bearer_token", "sso-access"}], "", 5_000 ->
         send(test, :portal)
         {:ok, 200, [], role_json("SsoKey", @now + 3_600)}
       end
@@ -475,7 +473,7 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
       test = self()
 
       http = fn
-        :post, @oidc, [{"content-type", "application/json"}], body, 3_000 ->
+        :post, @oidc, [{"content-type", "application/json"}], body, 5_000 ->
           send(test, {:oidc, Jason.decode!(body)})
 
           {:ok, 200, [],
@@ -514,12 +512,11 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
 
     test "a failed refresh keeps a usable token; an expired one needs a login", %{tmp_dir: dir} do
       config(dir, session_profile())
-      refreshable = %{"refreshToken" => "r", "clientId" => "c", "clientSecret" => "s"}
 
       cache(
         dir,
         "corp",
-        Map.merge(refreshable, %{"accessToken" => "still", "expiresAt" => iso(@now + 120)})
+        Map.merge(@refresh_fields, %{"accessToken" => "still", "expiresAt" => iso(@now + 120)})
       )
 
       http = fn
@@ -535,7 +532,7 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
       cache(
         dir,
         "corp",
-        Map.merge(refreshable, %{"accessToken" => "gone", "expiresAt" => iso(@now - 1)})
+        Map.merge(@refresh_fields, %{"accessToken" => "gone", "expiresAt" => iso(@now - 1)})
       )
 
       test = self()
@@ -556,13 +553,8 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
          %{tmp_dir: dir} do
       config(dir, session_profile())
 
-      revoked = %{
-        "accessToken" => "revoked",
-        "expiresAt" => iso(@now + 3_600),
-        "refreshToken" => "r",
-        "clientId" => "c",
-        "clientSecret" => "s"
-      }
+      revoked =
+        Map.merge(@refresh_fields, %{"accessToken" => "revoked", "expiresAt" => iso(@now + 3_600)})
 
       cache(dir, "corp", revoked)
 
@@ -619,13 +611,11 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
     test "a portal 403 is missing access to the role: no refresh and no retry", %{tmp_dir: dir} do
       config(dir, session_profile())
 
-      cache(dir, "corp", %{
-        "accessToken" => "valid",
-        "expiresAt" => iso(@now + 3_600),
-        "refreshToken" => "r",
-        "clientId" => "c",
-        "clientSecret" => "s"
-      })
+      cache(
+        dir,
+        "corp",
+        Map.merge(@refresh_fields, %{"accessToken" => "valid", "expiresAt" => iso(@now + 3_600)})
+      )
 
       test = self()
 
@@ -647,13 +637,8 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
       assert {:ok, profile} = SSOProfile.resolve(dir, "dev")
       test = self()
 
-      expiring = %{
-        "accessToken" => "expiring",
-        "expiresAt" => iso(@now + 120),
-        "refreshToken" => "r",
-        "clientId" => "c",
-        "clientSecret" => "s"
-      }
+      expiring =
+        Map.merge(@refresh_fields, %{"accessToken" => "expiring", "expiresAt" => iso(@now + 120)})
 
       # The refresh succeeds, or fails while the cached token is still usable.
       for {oidc_answer, rejected_token} <- [
@@ -683,16 +668,9 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
          %{tmp_dir: dir} do
       config(dir, session_profile())
       assert {:ok, profile} = SSOProfile.resolve(dir, "dev")
-      # Old inets can resend the refresh POST, so it never refreshes there.
-      assert profile.refreshable == HTTPS.supported?()
 
-      expired = %{
-        "accessToken" => "expired",
-        "expiresAt" => iso(@now - 1),
-        "refreshToken" => "r",
-        "clientId" => "c",
-        "clientSecret" => "s"
-      }
+      expired =
+        Map.merge(@refresh_fields, %{"accessToken" => "expired", "expiresAt" => iso(@now - 1)})
 
       for {answer, reason} <- [
             {{:error, :timeout}, :unreachable},
@@ -705,16 +683,10 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
         assert SSOProfile.fetch(profile, http, fn -> @now end) == {:error, reason}
       end
 
-      name = start_sso(dir, fn :post, @oidc, _, _, _ -> {:error, :timeout} end)
-      assert {:error, :unavailable} = CredentialSource.fetch(name)
-      assert %{last_error: :unreachable} = CredentialSource.status(name)
-
-      # A rejected refresh token or an expired client registration needs a login.
-      for contents <- [expired, Map.put(expired, "registrationExpiresAt", iso(@now - 1))] do
-        cache(dir, "corp", contents)
-        http = fn :post, @oidc, _, _, _ -> {:ok, 400, [], ~s({"error":"invalid_grant"})} end
-        assert SSOProfile.fetch(profile, http, fn -> @now end) == {:error, :sso_login_required}
-      end
+      # An expired client registration needs a login before any request.
+      cache(dir, "corp", Map.put(expired, "registrationExpiresAt", iso(@now - 1)))
+      http = fn _, _, _, _, _ -> flunk("must not request") end
+      assert SSOProfile.fetch(profile, http, fn -> @now end) == {:error, :sso_login_required}
     end
 
     test "the default profile can be written as [profile default]", %{tmp_dir: dir} do

@@ -82,7 +82,7 @@ no external command. No new dependencies.
   | `nil` | The last refresh succeeded. |
   | `:sso_login_required` | No usable cached SSO token, or AWS rejected the token or its refresh. Sign in again. |
   | `:sso_access_denied` | The SSO portal answered `403`: the signed-in user has no access to the profile's account and role. |
-  | `:unreachable` | No HTTP response: network, DNS, TLS or a timeout (on EC2, check the IMDS hop limit). |
+  | `:unreachable` | No usable HTTP response: network, DNS, TLS, a timeout, or a credential reply over 64 KiB (on EC2, check the IMDS hop limit). |
   | `:rejected` | The endpoint answered with an error status, for example a wrong ECS path, IMDS `401`, throttling or `5xx`. |
   | `:invalid_response` | The endpoint answered `200` with a body that is not valid credentials or a token. |
   | `:expired` | The source returned credentials that expire within 60 seconds. |

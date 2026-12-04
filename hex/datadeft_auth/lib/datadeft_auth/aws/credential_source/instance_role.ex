@@ -4,15 +4,16 @@ defmodule DatadeftAuth.AWS.CredentialSource.InstanceRole do
   # The configured source selects one endpoint. An ECS lookup must never
   # fall back to EC2, which could return the host's role on ECS-on-EC2.
   #
-  # Errors: `:unreachable` without an HTTP response, `:rejected` for a status
-  # other than 200, `:invalid_response` for a body that is not credentials.
+  # Errors: `:unreachable` without a usable HTTP response, `:rejected` for a
+  # status other than 200, `:invalid_response` for a body that is not credentials.
 
   alias DatadeftAuth.AWS.Credentials
 
   @ecs "http://169.254.170.2"
   @imds "http://169.254.169.254"
   @credentials_path "/latest/meta-data/iam/security-credentials/"
-  @timeout 2_000
+  # Total time per request, connection included.
+  @timeout 3_000
   # The token is used only for this lookup's two requests.
   @imds_token_ttl "60"
   @path ~r/\A\/[\x21-\x7e]{0,1023}\z/

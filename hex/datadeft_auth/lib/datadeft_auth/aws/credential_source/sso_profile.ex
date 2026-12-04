@@ -19,9 +19,8 @@ defmodule DatadeftAuth.AWS.CredentialSource.SSOProfile do
 
   alias DatadeftAuth.AWS.{Credentials, HTTPS, Region}
 
-  # With its 2 s connect budget a request takes at most 5 s, and a fetch makes
-  # at most three, inside the 20 s a waiting caller allows.
-  @timeout 3_000
+  # Total time per request, connection included.
+  @timeout 5_000
   @refresh_window 300
   @usable_margin 60
   @unsupported ~w(aws_access_key_id aws_secret_access_key aws_session_token credential_process
@@ -56,8 +55,8 @@ defmodule DatadeftAuth.AWS.CredentialSource.SSOProfile do
   # Errors: `:sso_login_required` when only a new SSO login can help (no usable
   # token, or AWS rejected the token or its refresh), `:sso_access_denied` when
   # the signed-in user has no access to the account and role. A later retry may
-  # fix the others: `:unreachable` without an HTTP response, `:rejected` for
-  # another error status, `:invalid_response` for a malformed body.
+  # fix the others: `:unreachable` without a usable HTTP response, `:rejected`
+  # for another error status, `:invalid_response` for a malformed body.
   @type error ::
           {:error,
            :sso_login_required
@@ -72,11 +71,19 @@ defmodule DatadeftAuth.AWS.CredentialSource.SSOProfile do
     now = clock.()
 
     with {:ok, cache, expires} <- read_cache(profile.cache),
-         {:ok, token, refresh_tried?} <- token(profile, cache, expires, http, now) do
+         refresh_due? = profile.refreshable and expires - now <= @refresh_window,
+         {:ok, token} <- token(profile, cache, expires, refresh_due?, http, now) do
+      # One fetch refreshes at most once: only a token that was not just
+      # refreshed is refreshed after the portal rejects it.
+      retry? = profile.refreshable and not refresh_due?
+
       case role_credentials(profile, token, http) do
-        {:error, :unauthorized} when refresh_tried? -> {:error, :sso_login_required}
-        {:error, :unauthorized} -> refresh_and_retry(profile, cache, http, now)
-        result -> result
+        {:error, :sso_login_required} when retry? ->
+          with {:ok, token} <- refresh(profile, cache, http, now),
+               do: role_credentials(profile, token, http)
+
+        result ->
+          result
       end
     end
   end
@@ -90,19 +97,6 @@ defmodule DatadeftAuth.AWS.CredentialSource.SSOProfile do
         "cache",
         Base.encode16(:crypto.hash(:sha, key), case: :lower) <> ".json"
       ])
-
-  # The portal rejected a cached token that this fetch did not try to refresh:
-  # refresh it once and retry once.
-  defp refresh_and_retry(%{refreshable: true} = profile, cache, http, now) do
-    with {:ok, token} <- refresh(profile, cache, http, now) do
-      case role_credentials(profile, token, http) do
-        {:error, :unauthorized} -> {:error, :sso_login_required}
-        result -> result
-      end
-    end
-  end
-
-  defp refresh_and_retry(_, _, _, _), do: {:error, :sso_login_required}
 
   defp token?(value), do: is_binary(value) and Regex.match?(@token, value)
 
@@ -230,18 +224,22 @@ defmodule DatadeftAuth.AWS.CredentialSource.SSOProfile do
 
   # A refreshable token is renewed within 5 minutes of expiry. Any token,
   # including one whose refresh failed, is used while over 60 seconds remain.
-  # Also returns whether a refresh was tried, so one fetch refreshes at most once.
-  defp token(profile, cache, expires, http, now) do
+  defp token(profile, cache, expires, refresh_due?, http, now) do
     usable? = expires - now > @usable_margin
 
-    if profile.refreshable and expires - now <= @refresh_window do
-      case refresh(profile, cache, http, now) do
-        {:ok, token} -> {:ok, token, true}
-        _ when usable? -> {:ok, cache["accessToken"], true}
-        error -> error
-      end
-    else
-      if usable?, do: {:ok, cache["accessToken"], false}, else: {:error, :sso_login_required}
+    cond do
+      refresh_due? ->
+        case refresh(profile, cache, http, now) do
+          {:ok, token} -> {:ok, token}
+          _ when usable? -> {:ok, cache["accessToken"]}
+          error -> error
+        end
+
+      usable? ->
+        {:ok, cache["accessToken"]}
+
+      true ->
+        {:error, :sso_login_required}
     end
   end
 
@@ -358,7 +356,7 @@ defmodule DatadeftAuth.AWS.CredentialSource.SSOProfile do
 
     case http.(:get, url <> query, [{"x-amz-sso_bearer_token", token}], "", @timeout) do
       {:ok, 200, _, body} -> role_credentials_body(body)
-      {:ok, 401, _, _} -> {:error, :unauthorized}
+      {:ok, 401, _, _} -> {:error, :sso_login_required}
       {:ok, 403, _, _} -> {:error, :sso_access_denied}
       {:ok, _, _, _} -> {:error, :rejected}
       _ -> {:error, :unreachable}

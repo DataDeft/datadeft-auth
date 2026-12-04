@@ -7,8 +7,9 @@ defmodule DatadeftAuth.AWS.HTTPS do
   # redirect and, on supported inets, never retries.
 
   # Older inets transparently repeats a POST after 503 + Retry-After and
-  # does not expose an option to disable it. 9.6.1 is the verified floor.
-  # Client.new/3 checks this once before handing out post/3.
+  # does not expose an option to disable it. 9.6.1 is the verified floor:
+  # request/5 never sends a POST below it, and Client.new/3 refuses the
+  # built-in transport there.
   def supported?, do: supported?(Application.spec(:inets, :vsn))
 
   # OTP maintenance releases add a fourth part (9.6.1.1), which Version.parse/1
@@ -33,13 +34,15 @@ defmodule DatadeftAuth.AWS.HTTPS do
   # in milliseconds, which add up, and `:max_body` in bytes (default no limit).
   def request(method, url, headers, body, opts) do
     profile = Keyword.get(opts, :profile, :default)
+    supported? = supported?()
 
-    with :ok <- start_profile(profile),
+    with true <- method != :post or supported?,
+         :ok <- start_profile(profile),
          {:ok, {{_, status, _}, response_headers, response}} <-
            :httpc.request(
              method,
              httpc_request(method, url, headers, body),
-             http_options(url, opts),
+             http_options(url, opts, supported?),
              [body_format: :binary, socket_opts: [nodelay: true]],
              profile
            ),
@@ -52,7 +55,7 @@ defmodule DatadeftAuth.AWS.HTTPS do
     _, _ -> {:error, :unavailable}
   end
 
-  def ssl_options do
+  defp ssl_options do
     [
       verify: :verify_peer,
       cacerts: :public_key.cacerts_get(),
@@ -70,14 +73,14 @@ defmodule DatadeftAuth.AWS.HTTPS do
     end
   end
 
-  defp http_options(url, opts) do
+  defp http_options(url, opts, supported?) do
     base = [
       timeout: opts[:timeout],
       connect_timeout: opts[:connect_timeout],
       autoredirect: false
     ]
 
-    base = if supported?(), do: [{:autoretry, 0} | base], else: base
+    base = if supported?, do: [{:autoretry, 0} | base], else: base
     if String.starts_with?(url, "https://"), do: [{:ssl, ssl_options()} | base], else: base
   end
 
