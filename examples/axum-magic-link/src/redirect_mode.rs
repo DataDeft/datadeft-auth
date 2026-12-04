@@ -135,8 +135,8 @@ const unusable = 'This link cannot be used. Request a new one.';
       form.hidden = true;
       window.location.assign('/auth/magic-link/complete');
     } else if (confirmed.status === 503) {
-      // Nothing was consumed; the link still works. Keep the form.
-      status.textContent = 'The service is busy. Try again in a moment.';
+      // A commit may have succeeded even if its reply was lost. Keep the form.
+      status.textContent = 'Sign-in could not be confirmed. If this link no longer works, request a new one.';
     } else {
       form.hidden = true;
       status.textContent = unusable;

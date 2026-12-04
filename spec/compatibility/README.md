@@ -66,6 +66,49 @@ no-store `503` that keeps the flow cookie without issuing a session cookie.
 Install Playwright's Chromium system dependencies on Linux if the browser
 cannot launch.
 
+## Authenticated-request performance baseline
+
+Run this optional comparison on loopback with the same disposable fixture:
+
+```sh
+DD_AUTH_SESSION_BASELINE=1 mise run browser-compatibility-test
+```
+
+The harness uses one newly minted, active-key session to measure Axum's
+`/dev/me` and Bandit's `/me` in turn. It warms each case, then sends 128 GETs
+each at concurrency 1 and 8. It reports successful-response latency
+(p50/p95/p99), response status counts (including transport errors), and the
+observed DynamoDB operation count per request. It never prints cookies, request
+bodies or item keys. There is no timing threshold.
+
+One local run on arm64 macOS (debug Rust fixture, Elixir 1.19.5 / OTP 28,
+Node 24, DynamoDB Local 3.3.1):
+
+| Fixture | Concurrency | p50 / p95 / p99 (ms) | HTTP 200 / 503 | DynamoDB calls per request |
+| --- | ---: | --- | --- | --- |
+| Axum | 1 | 8.43 / 10.43 / 12.02 | 128 / 0 | 2 × `GetItem` |
+| Axum | 8 | 9.84 / 14.49 / 15.20 | 128 / 0 | 2 × `GetItem` |
+| Bandit | 1 | 6.99 / 8.76 / 10.39 | 128 / 0 | 2 × `GetItem` |
+| Bandit | 8 | 10.70 / 15.24 / 15.72 | 128 / 0 | 2 × `GetItem` |
+
+These timings include the local proxies. They are not evidence of which
+runtime is faster in production: the fixture has no AWS network or TLS
+path, representative load, or deployment tuning. The two reads are the
+session record and the owner profile; a session stored under a previous key
+can also require a current-key miss. Keep the profile read so disable takes
+effect across nodes immediately.
+
+For an application dev baseline, use an approved isolated deployment and
+synthetic accounts. Record the exact build, selected AWS identity, region,
+transport, and steady-state and rotation traffic separately. Use the same
+read-only endpoint, session age, workload, concurrency and warm-up for each
+run; record p50/p95/p99, request status counts and DynamoDB operations per
+request. If the Elixir deployment uses the library AWS client, compare the
+supported fresh-connection transport with app-owned Finch while keeping
+verified TLS, response caps and the no-replay rule. Record login and logout
+separately from steady-state session reads. Do not use local timings as a
+release or deployment gate.
+
 ## Storage key distinctions
 
 Do not confuse the authoritative `USERID#<user id> / PROFILE` with the email
