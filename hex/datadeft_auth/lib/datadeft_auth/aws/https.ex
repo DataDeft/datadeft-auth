@@ -32,12 +32,19 @@ defmodule DatadeftAuth.AWS.HTTPS do
 
   # Options: `:profile` (default `:default`), `:timeout` and `:connect_timeout`
   # in milliseconds, which add up, and `:max_body` in bytes (default no limit).
+  # A POST that inets could replay is refused with `{:error, :replay_unsafe}`.
   def request(method, url, headers, body, opts) do
-    profile = Keyword.get(opts, :profile, :default)
     supported? = supported?()
 
-    with true <- method != :post or supported?,
-         :ok <- start_profile(profile),
+    if method == :post and not supported?,
+      do: {:error, :replay_unsafe},
+      else: send_request(method, url, headers, body, opts, supported?)
+  end
+
+  defp send_request(method, url, headers, body, opts, supported?) do
+    profile = Keyword.get(opts, :profile, :default)
+
+    with :ok <- start_profile(profile),
          {:ok, {{_, status, _}, response_headers, response}} <-
            :httpc.request(
              method,

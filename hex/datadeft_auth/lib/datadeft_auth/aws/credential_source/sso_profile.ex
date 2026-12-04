@@ -17,7 +17,7 @@ defmodule DatadeftAuth.AWS.CredentialSource.SSOProfile do
   # is never read. The profile is resolved once when the source starts; the
   # token cache is read on every refresh.
 
-  alias DatadeftAuth.AWS.{Credentials, HTTPS, Region}
+  alias DatadeftAuth.AWS.{Credentials, Region}
 
   # Total time per request, connection included.
   @timeout 5_000
@@ -176,7 +176,7 @@ defmodule DatadeftAuth.AWS.CredentialSource.SSOProfile do
          {:ok, region} <- region(session["sso_region"]),
          :ok <- unset_or_equal(profile["sso_start_url"], start_url),
          :ok <- unset_or_equal(profile["sso_region"], region) do
-      {:ok, name, region, HTTPS.supported?()}
+      {:ok, name, region, true}
     end
   end
 
@@ -285,6 +285,8 @@ defmodule DatadeftAuth.AWS.CredentialSource.SSOProfile do
   defp refresh_grant(_, _), do: {:error, :sso_login_required}
 
   # A 4xx other than throttling rejects the grant or the client registration.
+  # On inets older than 9.6.1 the transport refuses the POST, which it could
+  # resend: the token is then used until it expires, and a login follows.
   defp create_token(profile, grant, http) do
     url = "https://" <> Region.host("oidc", profile.region) <> "/token"
 
@@ -298,6 +300,9 @@ defmodule DatadeftAuth.AWS.CredentialSource.SSOProfile do
 
         {:ok, _, _, _} ->
           {:error, :rejected}
+
+        {:error, :replay_unsafe} ->
+          {:error, :sso_login_required}
 
         _ ->
           {:error, :unreachable}

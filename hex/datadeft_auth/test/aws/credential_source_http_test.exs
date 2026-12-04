@@ -19,7 +19,7 @@ defmodule DatadeftAuth.AWS.CredentialSource.HTTPTest do
         assert {:ok, 503, _, ""} = HTTP.request(:post, url, [], "", 2_000)
         assert :ok = Task.await(server)
       else
-        assert {:error, :unavailable} = HTTP.request(:post, url, [], "", 250)
+        assert {:error, :replay_unsafe} = HTTP.request(:post, url, [], "", 250)
         assert {:error, :timeout} = :gen_tcp.accept(listener, 100)
       end
     after

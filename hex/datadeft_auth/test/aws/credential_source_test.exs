@@ -608,6 +608,33 @@ defmodule DatadeftAuth.AWS.CredentialSourceTest do
       end
     end
 
+    test "where inets could replay the refresh POST, the token is used until a login is needed",
+         %{tmp_dir: dir} do
+      config(dir, session_profile())
+      assert {:ok, profile} = SSOProfile.resolve(dir, "dev")
+
+      # What the transport answers on inets older than 9.6.1.
+      http = fn
+        :post, @oidc, _, _, _ ->
+          {:error, :replay_unsafe}
+
+        :get, @portal, [{"x-amz-sso_bearer_token", "expiring"}], _, _ ->
+          {:ok, 200, [], role_json("CachedKey", @now + 3_600)}
+      end
+
+      for {expires, result} <- [{@now + 120, :ok}, {@now - 1, {:error, :sso_login_required}}] do
+        contents =
+          Map.merge(@refresh_fields, %{"accessToken" => "expiring", "expiresAt" => iso(expires)})
+
+        cache(dir, "corp", contents)
+
+        case SSOProfile.fetch(profile, http, fn -> @now end) do
+          {:ok, %{access_key_id: "CachedKey"}, _} -> assert result == :ok
+          other -> assert other == result
+        end
+      end
+    end
+
     test "a portal 403 is missing access to the role: no refresh and no retry", %{tmp_dir: dir} do
       config(dir, session_profile())
 
