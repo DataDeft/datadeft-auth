@@ -29,9 +29,8 @@ defmodule DatadeftAuth.AWS.DynamoDB.Users do
     with {:ok, "user_email_lookup"} <- Items.required_string(lookup, "entity_type"),
          {:ok, ^email} <- Items.required_normalized_email(lookup),
          {:ok, id} <- Items.required_user_id(lookup),
-         {:ok, profile} when is_map(profile) <- Rotation.get(store, Keys.profile(id)),
-         {:ok, user} <- decode_profile(profile, id, email) do
-      {:ok, user}
+         {:ok, profile} when is_map(profile) <- Rotation.get(store, Keys.profile(id)) do
+      decode_profile(profile, id, email)
     else
       {:error, :unavailable} -> {:error, :unavailable}
       _ -> {:error, :internal}

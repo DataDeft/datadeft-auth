@@ -172,7 +172,7 @@ defmodule DatadeftAuth.AWS.DynamoDB.UserLookupTest do
           {"email_normalized", %{"S" => "User@example.test"}},
           {"email_normalized", %{"S" => "other@example.test"}},
           {"email_normalized", %{"S" => "user@example.test", "N" => "1"}},
-          {"user_id", %{"S" => "usr_legacy"}},
+          {"user_id", %{"S" => user_id(), "N" => "1"}},
           {"user_id", %{"S" => "usr-" <> String.duplicate("cd", 16)}},
           {"consented_at_unix", %{"N" => "-1"}},
           {"consented_at_unix", %{"N" => "18446744073709551616"}},
