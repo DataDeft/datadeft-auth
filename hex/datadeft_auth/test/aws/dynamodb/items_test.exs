@@ -37,6 +37,7 @@ defmodule DatadeftAuth.AWS.DynamoDB.ItemsTest do
           {&Items.required_normalized_email/1, "email_normalized", email, "User@example.test"}
         ] do
       assert read.(%{}) == {:error, :internal}
+      assert read.(%{field => %{"N" => value}}) == {:error, :internal}
       assert read.(%{field => %{"S" => value, "N" => "1"}}) == {:error, :internal}
       assert read.(%{field => %{"S" => malformed}}) == {:error, :internal}
     end

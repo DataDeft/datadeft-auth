@@ -2,9 +2,22 @@ defmodule DatadeftAuth.AWS.DynamoDB.AdminTest do
   use ExUnit.Case, async: true
 
   alias DatadeftAuth.AWS.{DynamoDB, StorageKey}
+  alias DatadeftAuth.MagicLink.Core.Email
   alias DatadeftAuth.MagicLink.Service.{Admin, UserId}
   alias DatadeftAuth.MagicLink.Service.Admin.Actor
   alias DatadeftAuth.Test.{AwsCredentials, LocalDynamo}
+
+  defmodule Client do
+    def request(owner, operation, input) do
+      send(owner, {:request, operation, input})
+
+      receive do
+        {:reply, result} -> result
+      after
+        1_000 -> {:error, :unavailable}
+      end
+    end
+  end
 
   @user "usr-0123456789abcdef0123456789abcdef"
   @handle "sih_" <> String.duplicate("ac", 32)
@@ -37,6 +50,67 @@ defmodule DatadeftAuth.AWS.DynamoDB.AdminTest do
       assert Admin.revoke_session(unused, id, handle, actor, fn -> {:ok, 100} end) ==
                {:error, :invalid_input}
     end
+  end
+
+  test "admin reads refuse malformed stored identities" do
+    {:ok, key} = StorageKey.new(<<1::256>>)
+    {:ok, store} = DynamoDB.new("synthetic-auth", key, {Client, self()})
+    {:ok, id} = UserId.parse(@user)
+    {:ok, email} = Email.normalize("synthetic@example.test")
+    reply = fn result -> send(self(), {:reply, {:ok, result}}) end
+
+    profile =
+      Map.merge(@profile, %{
+        "entity_type" => %{"S" => "user_profile"},
+        "user_id" => %{"S" => @user},
+        "email_normalized" => %{"S" => "synthetic@example.test"},
+        "disabled" => %{"BOOL" => false}
+      })
+
+    session =
+      Map.merge(session_key(@handle), %{
+        "entity_type" => %{"S" => "session"},
+        "user_id" => %{"S" => @user},
+        "email_normalized" => %{"S" => "synthetic@example.test"},
+        "created_at_unix" => %{"N" => "100"},
+        "expires_at_unix" => %{"N" => "200"}
+      })
+
+    lookup = %{"entity_type" => %{"S" => "user_email_lookup"}, "user_id" => %{"S" => @user}}
+
+    reply.(%{"Items" => [profile]})
+    assert {:ok, %{items: [%{user_id: ^id}]}} = DynamoDB.Admin.list_users(store, nil, 100)
+    reply.(%{"Items" => [session]})
+
+    assert {:ok, %{items: [%{user_id: ^id}]}} =
+             DynamoDB.Admin.list_active_sessions(store, 150, nil, 100)
+
+    reply.(%{"Item" => profile})
+    assert {:ok, %{user_id: ^id}} = DynamoDB.Admin.get_user(store, id)
+    reply.(%{"Item" => lookup})
+    reply.(%{"Item" => profile})
+    assert {:ok, %{user_id: ^id}} = DynamoDB.Admin.find_user_by_email(store, email)
+
+    for {field, value} <- [
+          {"user_id", %{"S" => "usr_legacy"}},
+          {"user_id", %{"S" => @user, "N" => "1"}},
+          {"email_normalized", %{"S" => "Synthetic@example.test"}},
+          {"email_normalized", %{"S" => "synthetic@example.test", "N" => "1"}}
+        ] do
+      reply.(%{"Items" => [Map.put(profile, field, value)]})
+      assert DynamoDB.Admin.list_users(store, nil, 100) == {:error, :internal}
+      reply.(%{"Items" => [Map.put(session, field, value)]})
+      assert DynamoDB.Admin.list_active_sessions(store, 150, nil, 100) == {:error, :internal}
+      reply.(%{"Item" => Map.put(profile, field, value)})
+      assert DynamoDB.Admin.get_user(store, id) == {:error, :internal}
+    end
+
+    for value <- [%{"S" => "usr_legacy"}, %{"S" => @user, "N" => "1"}] do
+      reply.(%{"Item" => Map.put(lookup, "user_id", value)})
+      assert DynamoDB.Admin.find_user_by_email(store, email) == {:error, :internal}
+    end
+
+    refute_received {:reply, _}
   end
 
   @tag :dynamodb

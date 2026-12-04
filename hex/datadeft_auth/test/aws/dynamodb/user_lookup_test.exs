@@ -206,7 +206,10 @@ defmodule DatadeftAuth.AWS.DynamoDB.UserLookupTest do
     for item <- [
           Map.put(lookup(), "entity_type", %{"S" => "user_profile"}),
           Map.put(lookup(), "email_normalized", %{"S" => "other@example.test"}),
-          Map.put(lookup(), "user_id", %{"S" => "usr_legacy"})
+          Map.put(lookup(), "email_normalized", %{"S" => "User@example.test"}),
+          Map.put(lookup(), "email_normalized", %{"S" => "user@example.test", "N" => "1"}),
+          Map.put(lookup(), "user_id", %{"S" => "usr_legacy"}),
+          Map.put(lookup(), "user_id", %{"S" => user_id(), "N" => "1"})
         ] do
       reply(item)
 
