@@ -2,7 +2,7 @@ defmodule DatadeftAuth.Test.LocalDynamo do
   @moduledoc false
   @behaviour DatadeftAuth.AWS.DynamoDB.Client
 
-  alias DatadeftAuth.AWS.Client
+  alias DatadeftAuth.AWS.{Client, HTTPS}
   alias DatadeftAuth.AWS.DynamoDB.SignedClient
 
   # The real signed operation and response decoder, with test-only transport
@@ -12,6 +12,9 @@ defmodule DatadeftAuth.Test.LocalDynamo do
     case URI.parse(endpoint) do
       %URI{scheme: "http", host: "127.0.0.1", port: port, path: path}
       when is_integer(port) and path in [nil, "", "/"] ->
+        options = [timeout: 5_000, autoredirect: false]
+        options = if HTTPS.supported?(), do: [{:autoretry, 0} | options], else: options
+
         transport = fn "https://dynamodb.eu-central-1.amazonaws.com/", headers, body ->
           {{"content-type", mime}, headers} = List.keytake(headers, "content-type", 0)
           headers = List.keydelete(headers, "host", 0)
@@ -21,8 +24,10 @@ defmodule DatadeftAuth.Test.LocalDynamo do
 
           request = {String.to_charlist(endpoint), erl_headers, String.to_charlist(mime), body}
 
-          case :httpc.request(:post, request, [timeout: 5_000, autoredirect: false],
-                 body_format: :binary
+          # A fresh socket keeps transport replay out of service retry tests.
+          case :httpc.request(:post, request, options,
+                 body_format: :binary,
+                 socket_opts: [nodelay: true]
                ) do
             {:ok, {{_, status, _}, _, response}} -> {:ok, status, [], response}
             _ -> {:error, :unavailable}

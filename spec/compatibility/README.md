@@ -58,9 +58,13 @@ accepted current session identifier.
 Run `mise run browser-compatibility-test` from the repo root. The task uses
 Playwright Chromium, loopback fixtures, and one disposable DynamoDB Local
 container (Docker required); neither standalone demo's defaults are used.
-It verifies both login handoffs, rotation, replay, shared PoW budget and
-server-side logout using synthetic data. Install Playwright's Chromium system
-dependencies on Linux if the browser cannot launch.
+It verifies both login handoffs, rotation, replay, the shared PoW budget,
+and server-side logout using synthetic data. For each backend it also drops
+successful DynamoDB commit replies, checks that all three attempts use the
+same transaction and request token, and verifies one stored session and a
+no-store `503` that keeps the flow cookie without issuing a session cookie.
+Install Playwright's Chromium system dependencies on Linux if the browser
+cannot launch.
 
 ## Storage key distinctions
 
