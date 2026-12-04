@@ -67,10 +67,28 @@ no external command. No new dependencies.
   without a restart.
 - **Requests.** `Client` reads cached credentials from ETS with no I/O. It
   never uses credentials expiring within 60 seconds. When none are usable, the
-  caller waits for one refresh (up to 20 seconds); right after a failed refresh,
-  callers get `{:error, :unavailable}` at once instead of retrying.
+  caller waits for one refresh (up to 20 seconds). After a failed refresh,
+  callers get `{:error, :unavailable}` at once; only the backoff retries, so
+  traffic does not add requests during an outage. Recovery after an outage, or
+  after a new SSO login, can therefore take up to 30 seconds (the longest backoff).
 - **Refresh.** 5 minutes before expiry and at least hourly. A failed refresh
-  keeps serving credentials that are still usable.
+  keeps serving credentials that are still usable. Each credential refresh
+  from an SSO profile refreshes the SSO token at most once, including after a
+  portal `401`.
+- **Status.** `status/1` reports why the last refresh failed. The source keeps
+  retrying in every case.
+
+  | `last_error` | Meaning |
+  | --- | --- |
+  | `nil` | The last refresh succeeded. |
+  | `:sso_login_required` | No usable cached SSO token, or AWS rejected the token or its refresh. Sign in again. |
+  | `:sso_access_denied` | The SSO portal answered `403`: the signed-in user has no access to the profile's account and role. |
+  | `:unreachable` | No usable HTTP response: network, DNS, TLS, a timeout, or a credential reply over 64 KiB (on EC2, check the IMDS hop limit). |
+  | `:rejected` | The endpoint answered with an error status, for example a wrong ECS path, IMDS `401`, throttling or `5xx`. |
+  | `:invalid_response` | The endpoint answered `200` with a body that is not valid credentials or a token. |
+  | `:expired` | The source returned credentials that expire within 60 seconds. |
+  | `:unavailable` | Any other failure. |
+  | `:not_running` | The source process is not running. |
 - **SSO token refresh needs inets 9.6.1 or later.** Older OTP `inets` can
   resend a POST after `503` with `Retry-After`, and the OIDC refresh may rotate
   the refresh token. On those versions the SSO source never sends that POST:
