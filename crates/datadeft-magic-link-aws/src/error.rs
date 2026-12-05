@@ -57,6 +57,10 @@ use aws_sdk_secretsmanager::operation::get_secret_value::GetSecretValueError;
 #[cfg(feature = "aws")]
 use aws_sdk_sesv2::operation::send_email::SendEmailError;
 
+/// The cancellation reason, or error code, of a failed condition.
+#[cfg(feature = "aws")]
+const CONDITIONAL: Option<&str> = Some("ConditionalCheckFailed");
+
 /// Map an admin mutation transaction failure. The layout is `[update, audit
 /// put]` (`revoke_session_transaction`, `set_user_disabled_transaction`).
 /// Only a failed update condition, with the audit put not failing, means the
@@ -75,9 +79,7 @@ where
         error.as_service_error()
     {
         return match cancellation_codes(exception).as_slice() {
-            [Some("ConditionalCheckFailed"), Some("None") | None] => {
-                AwsAdapterError::ConditionalWriteFailed
-            }
+            [CONDITIONAL, Some("None") | None] => AwsAdapterError::ConditionalWriteFailed,
             _ => AwsAdapterError::DependencyUnavailable,
         };
     }
@@ -145,7 +147,6 @@ pub(crate) fn map_authentication_transact_write_items_error<R>(
 fn classify_authentication_cancellation_codes(
     codes: &[Option<&str>],
 ) -> CommitMagicLinkAuthenticationError {
-    const CONDITIONAL: Option<&str> = Some("ConditionalCheckFailed");
     let [challenge, session, index, user_actions @ ..] = codes else {
         return CommitMagicLinkAuthenticationError::Internal;
     };
@@ -194,7 +195,7 @@ where
     SdkError<E, R>: ProvideErrorMetadata,
 {
     match error.code() {
-        Some("ConditionalCheckFailed") | Some("ConditionalCheckFailedException") => {
+        CONDITIONAL | Some("ConditionalCheckFailedException") => {
             AwsAdapterError::ConditionalWriteFailed
         }
         Some(_) | None => AwsAdapterError::DependencyUnavailable,

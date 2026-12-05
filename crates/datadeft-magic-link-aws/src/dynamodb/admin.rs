@@ -22,7 +22,7 @@ use super::admin_items::{
 };
 use super::items::{av_bool, required_s, required_user_id};
 use super::*;
-use crate::error::map_admin_transact_write_items_error;
+use crate::error::{map_admin_transact_write_items_error, map_dynamodb_metadata};
 
 const AUDIT_PK_PREFIX: &str = "AUDIT#";
 const AUDIT_SK_PREFIX: &str = "EVENT#";

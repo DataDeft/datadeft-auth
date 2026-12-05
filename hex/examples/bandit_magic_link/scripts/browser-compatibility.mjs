@@ -19,6 +19,7 @@ const requestPath = "/auth/magic-link/request";
 const statePath = "/auth/magic-link/flow-state";
 const consumePath = "/auth/magic-link/consume";
 const completePath = "/auth/magic-link/complete";
+const dynamoTarget = "DynamoDB_20120810.";
 const children = [];
 const fixtures = {};
 const axum = "axum";
@@ -79,11 +80,9 @@ const proxy = createServer((incoming, outgoing) => {
 // assertions talk directly to the disposable DynamoDB Local container.
 const dynamoProxy = createServer((incoming, outgoing) => {
   const target = incoming.headers["x-amz-target"];
-  if (baselineOps && target?.startsWith("DynamoDB_20120810.")) {
-    const operation = target.slice("DynamoDB_20120810.".length);
-    baselineOps.set(operation, (baselineOps.get(operation) ?? 0) + 1);
-  }
-  const attempts = target === "DynamoDB_20120810.TransactWriteItems" ? lostCommitAttempts : undefined;
+  const operation = target?.startsWith(dynamoTarget) ? target.slice(dynamoTarget.length) : undefined;
+  if (baselineOps && operation) baselineOps.set(operation, (baselineOps.get(operation) ?? 0) + 1);
+  const attempts = operation === "TransactWriteItems" ? lostCommitAttempts : undefined;
   const chunks = [];
   if (attempts) incoming.on("data", (chunk) => chunks.push(chunk));
   const upstream = request(endpoint, { method: incoming.method, headers: incoming.headers }, (reply) => {
@@ -166,7 +165,7 @@ async function ddb(operation, input) {
     signal: AbortSignal.timeout(timeout),
     headers: {
       "content-type": "application/x-amz-json-1.0",
-      "x-amz-target": `DynamoDB_20120810.${operation}`,
+      "x-amz-target": dynamoTarget + operation,
       // The disposable loopback server requires the syntax, not real credentials.
       authorization:
         "AWS4-HMAC-SHA256 Credential=local/19700101/local/dynamodb/aws4_request, SignedHeaders=host, Signature=" +
@@ -408,11 +407,9 @@ async function checkLostCommitReply(backend, email) {
     // The Bandit mailbox only delivers the demo account. Use the Axum fake
     // outbox for these distinct accounts so the earlier tests' limits don't apply.
     routes.set(requestPath, rollingAxum);
-    routes.set(openPath, backend);
-    routes.set(confirmPath, backend);
-    routes.set(confirmPath + ".js", backend);
-    routes.set(statePath, backend);
-    routes.set(consumePath, backend);
+    for (const path of [openPath, confirmPath, confirmPath + ".js", statePath, consumePath]) {
+      routes.set(path, backend);
+    }
 
     check((await page.goto(origin + "/")).status() === 200, "request page did not load");
     await admitAcrossRoll(page, context, axum, rollingBandit);

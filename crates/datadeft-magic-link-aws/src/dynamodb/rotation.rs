@@ -6,7 +6,7 @@ use aws_sdk_dynamodb::operation::get_item::GetItemOutput;
 use aws_sdk_dynamodb::types::AttributeValue;
 use datadeft_magic_link_service::{NormalizedEmail, UserId};
 
-use crate::error::{AwsAdapterError, map_put_item_error};
+use crate::error::{AwsAdapterError, map_dynamodb_metadata, map_put_item_error};
 use crate::hmac_key::StorageHmacKey;
 
 use super::items::{av_s, required_normalized_email, required_user_id};

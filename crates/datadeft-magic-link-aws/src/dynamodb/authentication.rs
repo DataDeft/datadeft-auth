@@ -11,7 +11,9 @@ use datadeft_magic_link_service::{
     MagicLinkAuthenticationUser, NormalizedEmail, UserId, UserRecord, VerifierHash,
 };
 
-use crate::error::{AwsAdapterError, map_authentication_transact_write_items_error};
+use crate::error::{
+    AwsAdapterError, map_authentication_transact_write_items_error, map_dynamodb_metadata,
+};
 
 use super::items::*;
 use super::*;

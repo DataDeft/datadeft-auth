@@ -8,7 +8,7 @@ use datadeft_magic_link_service::{
     SessionRepository, UserId,
 };
 
-use crate::error::{AwsAdapterError, map_update_item_error};
+use crate::error::{AwsAdapterError, map_dynamodb_metadata, map_update_item_error};
 use crate::window::fixed_window_index;
 
 use super::items::{
