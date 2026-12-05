@@ -4,14 +4,16 @@ use std::collections::HashMap;
 
 use aws_sdk_dynamodb::types::AttributeValue;
 use datadeft_magic_link_service::{
-    DependencyError, NormalizedEmail, RateLimitDecision, RateLimitKey, RateLimiter, SessionId,
-    SessionRecord, SessionRepository, UserId,
+    DependencyError, RateLimitDecision, RateLimitKey, RateLimiter, SessionId, SessionRecord,
+    SessionRepository, UserId,
 };
 
-use crate::error::{AwsAdapterError, map_get_item_error, map_update_item_error};
+use crate::error::{AwsAdapterError, map_dynamodb_metadata, map_update_item_error};
 use crate::window::fixed_window_index;
 
-use super::items::{av_n, av_s, optional_s, optional_u64, required_s, required_u64};
+use super::items::{
+    av_n, av_s, optional_s, optional_u64, required_normalized_email, required_u64, required_user_id,
+};
 use super::*;
 
 impl DynamoDbAuthStore {
@@ -40,10 +42,8 @@ impl DynamoDbAuthStore {
     ) -> Result<SessionRecord, AwsAdapterError> {
         Ok(SessionRecord {
             session_id: session_id.clone(),
-            user_id: UserId::parse(required_s(item, "user_id")?)
-                .map_err(|_| AwsAdapterError::Internal)?,
-            email: NormalizedEmail::from_normalized(required_s(item, "email_normalized")?)
-                .map_err(|_| AwsAdapterError::Internal)?,
+            user_id: required_user_id(item)?,
+            email: required_normalized_email(item)?,
             created_at_unix: required_u64(item, "created_at_unix")?,
             revoked_at_unix: optional_u64(item, "revoked_at_unix")?,
         })
@@ -115,7 +115,7 @@ impl SessionRepository for DynamoDbAuthStore {
                 .authentication_get_item(Self::pk_user_id(user_id), "PROFILE")
                 .send()
                 .await
-                .map_err(map_get_item_error)?;
+                .map_err(map_dynamodb_metadata)?;
             // Fail closed: only an intact, enabled profile for this id counts.
             let Some(item) = output.item() else {
                 return Ok::<bool, AwsAdapterError>(false);

@@ -66,6 +66,37 @@ no-store `503` that keeps the flow cookie without issuing a session cookie.
 Install Playwright's Chromium system dependencies on Linux if the browser
 cannot launch.
 
+## Authenticated-request performance baseline
+
+Run this optional comparison on loopback with the same disposable fixture:
+
+```sh
+mise run browser-session-baseline
+```
+
+The harness uses one newly minted, active-key session to measure Axum's
+`/dev/me` and Bandit's `/me` in turn. It warms each case, then sends 128 GETs
+each at concurrency 1 and 8. It reports successful-response latency
+(p50/p95/p99), response status counts (including transport errors), and the
+observed DynamoDB operation count per request. It never prints cookies, request
+bodies or item keys. There is no timing threshold.
+
+The timings include the local proxies, which share one Node thread with the
+load generator, so they are not evidence of production latency or of which
+runtime is faster. The two reads are the session record and the owner
+profile; a session stored under a previous key can also require a
+current-key miss. Keep the profile read so disable takes effect across nodes
+immediately.
+
+For a deployment baseline, use an approved isolated deployment and synthetic
+accounts. Record the build, AWS identity, region and transport. Give every run
+the same read-only endpoint, session age, workload, concurrency and warm-up,
+and record p50/p95/p99, status counts and DynamoDB operations per request.
+Measure steady-state session reads separately from login, logout and key
+rotation. The Finch-on-ECS check in
+[RELEASE-READINESS.md](../../hex/datadeft_auth/RELEASE-READINESS.md#deployment-validation)
+covers the transport. Do not use local timings as a release or deployment gate.
+
 ## Storage key distinctions
 
 Do not confuse the authoritative `USERID#<user id> / PROFILE` with the email

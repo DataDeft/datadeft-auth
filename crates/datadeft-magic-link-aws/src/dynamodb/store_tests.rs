@@ -9,7 +9,7 @@ use datadeft_magic_link_service::{
     MagicLinkAuthenticationUser, SessionId, UserId,
 };
 
-use super::items::av_bool;
+use super::items::{av_bool, required_normalized_email, required_user_id};
 use super::*;
 
 const USER_ID: &str = "usr-000102030405060708090a0b0c0d0e0f";
@@ -141,6 +141,34 @@ fn authentication_user_parser_requires_boolean_disabled_and_exact_linkage() {
             DynamoDbAuthStore::item_to_authentication_user(&malformed, &user_id(), &email),
             Err(AwsAdapterError::Internal)
         );
+    }
+}
+
+#[test]
+fn identity_field_readers_require_canonical_string_attributes() {
+    let row = item_with_user(av_bool(false));
+    assert_eq!(required_user_id(&row), Ok(user_id()));
+    assert_eq!(
+        required_normalized_email(&row),
+        Ok(NormalizedEmail::from_normalized("atomic@example.test").expect("email"))
+    );
+
+    type Reader = fn(&HashMap<String, AttributeValue>) -> Option<AwsAdapterError>;
+    let readers: [(&str, &str, Reader); 2] = [
+        ("user_id", "usr_legacy", |item| required_user_id(item).err()),
+        ("email_normalized", "Atomic@example.test", |item| {
+            required_normalized_email(item).err()
+        }),
+    ];
+    for (field, malformed, read) in readers {
+        for value in [None, Some(av_n(123)), Some(av_s(malformed))] {
+            let mut item = row.clone();
+            match value {
+                Some(value) => item.insert(field.to_owned(), value),
+                None => item.remove(field),
+            };
+            assert_eq!(read(&item), Some(AwsAdapterError::Internal), "{field}");
+        }
     }
 }
 

@@ -193,6 +193,10 @@ run = "bun scripts/dynamodb-compatibility.ts"
 description = "Cross-server Chromium acceptance on DynamoDB Local (Docker required)"
 run = "bun scripts/dynamodb-compatibility.ts browser"
 
+[tasks.browser-session-baseline]
+description = "Chromium acceptance plus a loopback authenticated-request baseline (Docker required)"
+run = "bun scripts/dynamodb-compatibility.ts browser-baseline"
+
 [tasks.aws-acceptance]
 description = "Maintainer-only AWS key-rotation smoke (requires --preflight or --live)"
 dir = "hex/examples/aws_transports"

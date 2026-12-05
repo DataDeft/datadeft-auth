@@ -19,6 +19,7 @@ const requestPath = "/auth/magic-link/request";
 const statePath = "/auth/magic-link/flow-state";
 const consumePath = "/auth/magic-link/consume";
 const completePath = "/auth/magic-link/complete";
+const dynamoTarget = "DynamoDB_20120810.";
 const children = [];
 const fixtures = {};
 const axum = "axum";
@@ -31,6 +32,7 @@ let origin;
 let scratch;
 let browser;
 let lostCommitAttempts;
+let baselineOps;
 let phase = "initialize the harness";
 
 class CheckFailed extends Error {}
@@ -77,8 +79,10 @@ const proxy = createServer((incoming, outgoing) => {
 // Only the fixture servers use this loopback proxy. Setup and storage
 // assertions talk directly to the disposable DynamoDB Local container.
 const dynamoProxy = createServer((incoming, outgoing) => {
-  const attempts =
-    incoming.headers["x-amz-target"] === "DynamoDB_20120810.TransactWriteItems" ? lostCommitAttempts : undefined;
+  const target = incoming.headers["x-amz-target"];
+  const operation = target?.startsWith(dynamoTarget) ? target.slice(dynamoTarget.length) : undefined;
+  if (baselineOps && operation) baselineOps.set(operation, (baselineOps.get(operation) ?? 0) + 1);
+  const attempts = operation === "TransactWriteItems" ? lostCommitAttempts : undefined;
   const chunks = [];
   if (attempts) incoming.on("data", (chunk) => chunks.push(chunk));
   const upstream = request(endpoint, { method: incoming.method, headers: incoming.headers }, (reply) => {
@@ -161,7 +165,7 @@ async function ddb(operation, input) {
     signal: AbortSignal.timeout(timeout),
     headers: {
       "content-type": "application/x-amz-json-1.0",
-      "x-amz-target": `DynamoDB_20120810.${operation}`,
+      "x-amz-target": dynamoTarget + operation,
       // The disposable loopback server requires the syntax, not real credentials.
       authorization:
         "AWS4-HMAC-SHA256 Credential=local/19700101/local/dynamodb/aws4_request, SignedHeaders=host, Signature=" +
@@ -328,6 +332,74 @@ async function admitAcrossRoll(page, context, minter, validator) {
   check(proof?.value.startsWith("v1.browser-new."), `${validator} did not mint the proof with the active key`);
 }
 
+async function measureSessionBaseline(session) {
+  const samples = 128;
+  for (const [backend, path] of [
+    [rollingAxum, "/dev/me"],
+    [rollingBandit, "/me"],
+  ]) {
+    phase = `measure authenticated requests on ${backend}`;
+    routes.set(path, backend);
+    const probe = async () => {
+      try {
+        const response = await fetch(origin + path, {
+          headers: { cookie: `dd_session=${session.value}` },
+          redirect: "manual",
+          signal: AbortSignal.timeout(timeout),
+        });
+        await response.arrayBuffer();
+        return response.status;
+      } catch {
+        return "transport_error";
+      }
+    };
+    for (const concurrency of [1, 8]) {
+      // One warm-up request per worker; do not count it or its reads.
+      const warmup = await Promise.all(Array.from({ length: concurrency }, probe));
+      check(
+        warmup.every((status) => status === 200),
+        `${backend}: session baseline warm-up failed`,
+      );
+      const durations = [];
+      const statuses = new Map();
+      const operations = new Map();
+      baselineOps = operations;
+      try {
+        await Promise.all(
+          Array.from({ length: concurrency }, async (_, lane) => {
+            for (let sample = lane; sample < samples; sample += concurrency) {
+              const start = performance.now();
+              const status = await probe();
+              statuses.set(status, (statuses.get(status) ?? 0) + 1);
+              if (status === 200) durations.push(performance.now() - start);
+            }
+          }),
+        );
+      } finally {
+        baselineOps = undefined;
+      }
+      durations.sort((left, right) => left - right);
+      const percentile = (p) => durations[Math.ceil(p * durations.length) - 1]?.toFixed(2) ?? null;
+      console.log(
+        "Local session baseline:",
+        JSON.stringify({
+          backend,
+          concurrency,
+          samples,
+          p50_ms: percentile(0.5),
+          p95_ms: percentile(0.95),
+          p99_ms: percentile(0.99),
+          statuses: Object.fromEntries(statuses),
+          dynamodb_calls_per_request: Object.fromEntries(
+            [...operations].map(([operation, count]) => [operation, count / samples]),
+          ),
+        }),
+      );
+      check(statuses.get(200) === samples, `${backend}: session baseline had unsuccessful requests`);
+    }
+  }
+}
+
 async function checkLostCommitReply(backend, email) {
   const context = await newContext();
   try {
@@ -336,9 +408,9 @@ async function checkLostCommitReply(backend, email) {
     // The Bandit mailbox only delivers the demo account. Use the Axum fake
     // outbox for these distinct accounts so the earlier tests' limits don't apply.
     routes.set(requestPath, rollingAxum);
-    routes.set(openPath, backend);
-    routes.set(statePath, backend);
-    routes.set(consumePath, backend);
+    for (const path of [openPath, confirmPath, confirmPath + ".js", statePath, consumePath]) {
+      routes.set(path, backend);
+    }
 
     check((await page.goto(origin + "/")).status() === 200, "request page did not load");
     await admitAcrossRoll(page, context, axum, rollingBandit);
@@ -395,6 +467,13 @@ async function checkLostCommitReply(backend, email) {
       (await cookie(context, "dd_auth_confirm"))?.value === flow.value,
       "unconfirmed login changed the flow cookie",
     );
+    if (backend === rollingAxum) {
+      await page
+        .getByText("Sign-in could not be confirmed. If this link no longer works, request a new one.", {
+          exact: true,
+        })
+        .waitFor();
+    }
   } finally {
     lostCommitAttempts = undefined;
     await context.close();
@@ -535,6 +614,8 @@ try {
     else check(status === 401 && scheme === "DD-PoW", `Proof budget was not exhausted on ${backend}`);
   }
   check((await cookie(reverse, "dd_pow"))?.value === proof.value, "admission changed the proof");
+
+  if (process.argv.includes("--session-baseline")) await measureSessionBaseline(second.session);
 
   phase = "logout on Bandit revokes the saved Axum session on both servers";
   routes.set("/auth/logout", rollingBandit);

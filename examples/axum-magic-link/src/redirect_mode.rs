@@ -110,8 +110,8 @@ const unusable = 'This link cannot be used. Request a new one.';
   const response = await fetch('/auth/magic-link/flow-state', {
     credentials: 'same-origin',
     cache: 'no-store',
-  });
-  if (!response.ok) {
+  }).catch(() => null);
+  if (!response?.ok) {
     status.textContent = 'The service is busy. Reload this page in a moment.';
     return;
   }
@@ -130,13 +130,13 @@ const unusable = 'This link cannot be used. Request a new one.';
       headers: { 'content-type': 'application/json' },
       credentials: 'same-origin',
       body: JSON.stringify({ confirmation: state.confirmation }),
-    });
-    if (confirmed.ok) {
+    }).catch(() => null);
+    if (confirmed?.ok) {
       form.hidden = true;
       window.location.assign('/auth/magic-link/complete');
-    } else if (confirmed.status === 503) {
-      // Nothing was consumed; the link still works. Keep the form.
-      status.textContent = 'The service is busy. Try again in a moment.';
+    } else if (!confirmed || confirmed.status === 503) {
+      // A commit may have succeeded even if its reply was lost. Keep the form.
+      status.textContent = 'Sign-in could not be confirmed. If this link no longer works, request a new one.';
     } else {
       form.hidden = true;
       status.textContent = unusable;

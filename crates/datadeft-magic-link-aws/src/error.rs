@@ -47,8 +47,8 @@ impl From<AwsAdapterError> for DependencyError {
 use aws_sdk_dynamodb::error::{ProvideErrorMetadata, SdkError};
 #[cfg(feature = "aws")]
 use aws_sdk_dynamodb::operation::{
-    get_item::GetItemError, put_item::PutItemError, query::QueryError, scan::ScanError,
-    transact_write_items::TransactWriteItemsError, update_item::UpdateItemError,
+    put_item::PutItemError, transact_write_items::TransactWriteItemsError,
+    update_item::UpdateItemError,
 };
 #[cfg(feature = "aws")]
 use aws_sdk_dynamodb::types::error::TransactionCanceledException;
@@ -57,20 +57,9 @@ use aws_sdk_secretsmanager::operation::get_secret_value::GetSecretValueError;
 #[cfg(feature = "aws")]
 use aws_sdk_sesv2::operation::send_email::SendEmailError;
 
+/// The cancellation reason, or error code, of a failed condition.
 #[cfg(feature = "aws")]
-pub(crate) fn map_get_item_error(error: SdkError<GetItemError>) -> AwsAdapterError {
-    classify_metadata(&error)
-}
-
-#[cfg(feature = "aws")]
-pub(crate) fn map_scan_error(error: SdkError<ScanError>) -> AwsAdapterError {
-    classify_metadata(&error)
-}
-
-#[cfg(feature = "aws")]
-pub(crate) fn map_query_error(error: SdkError<QueryError>) -> AwsAdapterError {
-    classify_metadata(&error)
-}
+const CONDITIONAL: Option<&str> = Some("ConditionalCheckFailed");
 
 /// Map an admin mutation transaction failure. The layout is `[update, audit
 /// put]` (`revoke_session_transaction`, `set_user_disabled_transaction`).
@@ -90,9 +79,7 @@ where
         error.as_service_error()
     {
         return match cancellation_codes(exception).as_slice() {
-            [Some("ConditionalCheckFailed"), Some("None") | None] => {
-                AwsAdapterError::ConditionalWriteFailed
-            }
+            [CONDITIONAL, Some("None") | None] => AwsAdapterError::ConditionalWriteFailed,
             _ => AwsAdapterError::DependencyUnavailable,
         };
     }
@@ -113,7 +100,7 @@ where
     {
         return AwsAdapterError::ConditionalWriteFailed;
     }
-    classify_metadata(&error)
+    map_dynamodb_metadata(error)
 }
 
 #[cfg(feature = "aws")]
@@ -130,7 +117,7 @@ where
     {
         return AwsAdapterError::ConditionalWriteFailed;
     }
-    classify_metadata(&error)
+    map_dynamodb_metadata(error)
 }
 
 #[cfg(feature = "aws")]
@@ -160,31 +147,23 @@ pub(crate) fn map_authentication_transact_write_items_error<R>(
 fn classify_authentication_cancellation_codes(
     codes: &[Option<&str>],
 ) -> CommitMagicLinkAuthenticationError {
-    if !(5..=6).contains(&codes.len()) {
+    let [challenge, session, index, user_actions @ ..] = codes else {
+        return CommitMagicLinkAuthenticationError::Internal;
+    };
+    if !(2..=3).contains(&user_actions.len()) {
         return CommitMagicLinkAuthenticationError::Internal;
     }
-    let mut challenge_conflict = false;
-    let mut user_conflict = false;
-    let mut session_conflict = false;
-    for (index, code) in codes.iter().enumerate() {
-        match code {
-            Some("ConditionalCheckFailed") if index == 0 => challenge_conflict = true,
-            Some("ConditionalCheckFailed") if index <= 2 => session_conflict = true,
-            Some("ConditionalCheckFailed") => user_conflict = true,
-            Some("None") | None => {}
-            Some("TransactionConflict")
-            | Some("ProvisionedThroughputExceeded")
-            | Some("ThrottlingError") => {
-                return CommitMagicLinkAuthenticationError::DependencyUnavailable;
-            }
-            Some(_) => return CommitMagicLinkAuthenticationError::DependencyUnavailable,
-        }
+    if codes
+        .iter()
+        .any(|code| !matches!(*code, None | Some("None") | CONDITIONAL))
+    {
+        return CommitMagicLinkAuthenticationError::DependencyUnavailable;
     }
-    if challenge_conflict {
+    if *challenge == CONDITIONAL {
         CommitMagicLinkAuthenticationError::Rejected
-    } else if user_conflict {
+    } else if user_actions.contains(&CONDITIONAL) {
         CommitMagicLinkAuthenticationError::UserConflict
-    } else if session_conflict {
+    } else if *session == CONDITIONAL || *index == CONDITIONAL {
         CommitMagicLinkAuthenticationError::SessionConflict
     } else {
         CommitMagicLinkAuthenticationError::Internal
@@ -208,15 +187,16 @@ pub(crate) fn map_secretsmanager_get_secret_value_error(
     AwsAdapterError::DependencyUnavailable
 }
 
+/// Map DynamoDB reads, or writes without a typed conditional failure.
 /// Only an exact conditional-check code is a failed condition; any other code,
 /// or none, is a retryable outage.
 #[cfg(feature = "aws")]
-fn classify_metadata<E, R>(error: &SdkError<E, R>) -> AwsAdapterError
+pub(crate) fn map_dynamodb_metadata<E, R>(error: SdkError<E, R>) -> AwsAdapterError
 where
     SdkError<E, R>: ProvideErrorMetadata,
 {
     match error.code() {
-        Some("ConditionalCheckFailed") | Some("ConditionalCheckFailedException") => {
+        CONDITIONAL | Some("ConditionalCheckFailedException") => {
             AwsAdapterError::ConditionalWriteFailed
         }
         Some(_) | None => AwsAdapterError::DependencyUnavailable,

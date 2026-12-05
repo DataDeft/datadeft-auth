@@ -7,7 +7,10 @@ use datadeft_magic_link_service::{
     UserSummary,
 };
 
-use super::items::{optional_s_strict, optional_u64, required_bool, required_s, required_u64};
+use super::items::{
+    optional_s_strict, optional_u64, required_bool, required_normalized_email, required_s,
+    required_u64, required_user_id,
+};
 use super::*;
 
 pub(crate) const SESSION_PK_PREFIX: &str = "SESSION#";
@@ -63,10 +66,8 @@ pub(crate) fn item_to_user_summary(
         return Err(AwsAdapterError::Internal);
     }
     Ok(UserSummary {
-        user_id: UserId::parse(required_s(item, "user_id")?)
-            .map_err(|_| AwsAdapterError::Internal)?,
-        email: NormalizedEmail::from_normalized(required_s(item, "email_normalized")?)
-            .map_err(|_| AwsAdapterError::Internal)?,
+        user_id: required_user_id(item)?,
+        email: required_normalized_email(item)?,
         disabled: required_bool(item, "disabled")?,
         disabled_at_unix: optional_u64(item, "disabled_at_unix")?,
         disabled_by: optional_s_strict(item, "disabled_by")?.map(str::to_owned),
@@ -88,10 +89,8 @@ pub(crate) fn item_to_session_summary(
         .ok_or(AwsAdapterError::Internal)?;
     Ok(SessionSummary {
         handle: SessionHandle::parse(session_hmac).map_err(|_| AwsAdapterError::Internal)?,
-        user_id: UserId::parse(required_s(item, "user_id")?)
-            .map_err(|_| AwsAdapterError::Internal)?,
-        email: NormalizedEmail::from_normalized(required_s(item, "email_normalized")?)
-            .map_err(|_| AwsAdapterError::Internal)?,
+        user_id: required_user_id(item)?,
+        email: required_normalized_email(item)?,
         created_at_unix: required_u64(item, "created_at_unix")?,
         expires_at_unix: required_u64(item, "expires_at_unix")?,
         revoked_at_unix: optional_u64(item, "revoked_at_unix")?,
@@ -120,8 +119,7 @@ pub(crate) fn item_to_admin_event(
         at_unix: required_u64(item, "at_unix")?,
         action: AdminAction::parse(required_s(item, "action")?)
             .map_err(|_| AwsAdapterError::Internal)?,
-        user_id: UserId::parse(required_s(item, "user_id")?)
-            .map_err(|_| AwsAdapterError::Internal)?,
+        user_id: required_user_id(item)?,
         session,
         actor,
     })

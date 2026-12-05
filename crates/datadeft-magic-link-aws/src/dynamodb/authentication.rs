@@ -12,7 +12,7 @@ use datadeft_magic_link_service::{
 };
 
 use crate::error::{
-    AwsAdapterError, map_authentication_transact_write_items_error, map_get_item_error,
+    AwsAdapterError, map_authentication_transact_write_items_error, map_dynamodb_metadata,
 };
 
 use super::items::*;
@@ -28,8 +28,7 @@ impl DynamoDbAuthStore {
         Ok(MagicLinkAuthenticationCandidate {
             verifier_hash: VerifierHash::parse_storage_value(required_s(item, "verifier_hash")?)
                 .map_err(|_| AwsAdapterError::Internal)?,
-            email: NormalizedEmail::from_normalized(required_s(item, "email_normalized")?)
-                .map_err(|_| AwsAdapterError::Internal)?,
+            email: required_normalized_email(item)?,
             expires_at_unix: required_u64(item, "expires_at_unix")?,
             consumed_at_unix: optional_u64(item, "consumed_at_unix")?,
             terms_version: required_s(item, "terms_version")?.to_owned(),
@@ -46,10 +45,8 @@ impl DynamoDbAuthStore {
         if required_s(item, "entity_type")? != "user_profile" {
             return Err(AwsAdapterError::Internal);
         }
-        let user_id =
-            UserId::parse(required_s(item, "user_id")?).map_err(|_| AwsAdapterError::Internal)?;
-        let email = NormalizedEmail::from_normalized(required_s(item, "email_normalized")?)
-            .map_err(|_| AwsAdapterError::Internal)?;
+        let user_id = required_user_id(item)?;
+        let email = required_normalized_email(item)?;
         if user_id != *expected_user_id || email != *expected_email {
             return Err(AwsAdapterError::Internal);
         }
@@ -254,7 +251,7 @@ impl MagicLinkAuthenticationRepository for DynamoDbAuthStore {
                 .authentication_get_item(pk, "CHALLENGE")
                 .send()
                 .await
-                .map_err(map_get_item_error)?;
+                .map_err(map_dynamodb_metadata)?;
             output
                 .item()
                 .map(Self::item_to_authentication_candidate)
@@ -276,19 +273,16 @@ impl MagicLinkAuthenticationRepository for DynamoDbAuthStore {
                 return Ok(None);
             };
             if required_s(item, "entity_type")? != "user_email_lookup"
-                || NormalizedEmail::from_normalized(required_s(item, "email_normalized")?)
-                    .map_err(|_| AwsAdapterError::Internal)?
-                    != *email
+                || required_normalized_email(item)? != *email
             {
                 return Err(AwsAdapterError::Internal);
             }
-            let user_id = UserId::parse(required_s(item, "user_id")?)
-                .map_err(|_| AwsAdapterError::Internal)?;
+            let user_id = required_user_id(item)?;
             let profile_output = self
                 .authentication_get_item(Self::pk_user_id(&user_id), "PROFILE")
                 .send()
                 .await
-                .map_err(map_get_item_error)?;
+                .map_err(map_dynamodb_metadata)?;
             let profile = profile_output.item().ok_or(AwsAdapterError::Internal)?;
             let user = Self::item_to_authentication_user(profile, &user_id, email)?;
             if migrate {
