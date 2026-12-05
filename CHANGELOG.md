@@ -6,6 +6,19 @@ All notable changes to this workspace are recorded here. The format follows
 
 ## Unreleased
 
+## 0.8.1 (2026-12-05)
+
+<!-- Release notes generated using configuration in .github/release.yml at main -->
+
+## What's Changed
+* refactor(elixir): share typed DynamoDB identity readers by @l1x in https://github.com/DataDeft/datadeft-auth/pull/60
+* test(auth): cover lost DynamoDB login replies on Axum and Bandit by @l1x in https://github.com/DataDeft/datadeft-auth/pull/62
+* refactor(elixir): give AWS credential failures accurate reasons and bounded retries by @l1x in https://github.com/DataDeft/datadeft-auth/pull/61
+* Clarify unconfirmed login, simplify Rust DynamoDB reads, and baseline session latency by @l1x in https://github.com/DataDeft/datadeft-auth/pull/64
+
+
+**Full Changelog**: https://github.com/DataDeft/datadeft-auth/compare/v0.8.0...v0.8.1
+
 ## [0.8.0](https://github.com/DataDeft/datadeft-auth/compare/v0.7.1...v0.8.0) (2026-12-03)
 
 ### ⚠ BREAKING CHANGES
