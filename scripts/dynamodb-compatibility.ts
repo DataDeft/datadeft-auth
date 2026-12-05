@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 // Run a suite against a disposable DynamoDB Local container: the mixed
-// Rust/Elixir tests (default), the Rust tests, or the cross-server browser run.
-// usage: dynamodb-compatibility.ts [mixed|rust|browser]
+// Rust/Elixir tests (default), the Rust tests, or the cross-server browser run,
+// optionally followed by the authenticated-request baseline.
+// usage: dynamodb-compatibility.ts [mixed|rust|browser|browser-baseline]
 import { join } from "node:path";
 import { Runner } from "./runner";
 
@@ -12,7 +13,7 @@ const rustTests = ["cargo", "test", "-p", "datadeft-magic-link-aws", "--features
 // Build before starting the container, so its lifetime covers only the tests.
 if (mode === "mixed" || mode === "rust") {
   await host.run([...rustTests, "--no-run"]);
-} else if (mode === "browser") {
+} else if (mode === "browser" || mode === "browser-baseline") {
   await host.run([
     "cargo",
     "build",
@@ -25,7 +26,7 @@ if (mode === "mixed" || mode === "rust") {
   ]);
   await host.run(["mise", "-C", "hex/examples/bandit_magic_link", "run", "browser-compatibility-setup"]);
 } else {
-  throw new Error("usage: dynamodb-compatibility.ts [mixed|rust|browser]");
+  throw new Error("usage: dynamodb-compatibility.ts [mixed|rust|browser|browser-baseline]");
 }
 
 async function ready(endpoint: string): Promise<void> {
@@ -69,8 +70,9 @@ try {
   const env = { DYNAMODB_LOCAL_ENDPOINT: endpoint };
   if (mode === "mixed") {
     await host.run(["mise", "-C", "hex/datadeft_auth", "run", "dynamodb-compatibility-test"], { env });
-  } else if (mode === "browser") {
-    await host.run(["mise", "-C", "hex/examples/bandit_magic_link", "run", "browser-compatibility"], { env });
+  } else if (mode === "browser" || mode === "browser-baseline") {
+    const flags = mode === "browser-baseline" ? ["--", "--session-baseline"] : [];
+    await host.run(["mise", "-C", "hex/examples/bandit_magic_link", "run", "browser-compatibility", ...flags], { env });
   } else {
     await host.run([...rustTests, "--", "--ignored", "--skip", "shared_elixir_counters", "--test-threads", "1"], {
       env,

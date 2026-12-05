@@ -188,7 +188,8 @@ pub(crate) fn map_secretsmanager_get_secret_value_error(
 }
 
 /// Map DynamoDB reads, or writes without a typed conditional failure.
-/// Only an exact conditional-check code is a failed condition.
+/// Only an exact conditional-check code is a failed condition; any other code,
+/// or none, is a retryable outage.
 #[cfg(feature = "aws")]
 pub(crate) fn map_dynamodb_metadata<E, R>(error: SdkError<E, R>) -> AwsAdapterError
 where

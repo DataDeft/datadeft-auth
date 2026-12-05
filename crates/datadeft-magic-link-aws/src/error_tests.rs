@@ -158,16 +158,16 @@ fn authentication_cancellation_mapping_rejects_impossible_and_ambiguous_layouts(
         "ThrottlingError",
         "UnknownProviderFailure",
     ] {
-        assert_eq!(
-            classify_authentication_cancellation_codes(&[
-                Some("ConditionalCheckFailed"),
-                Some("ConditionalCheckFailed"),
-                None,
-                Some("ConditionalCheckFailed"),
-                Some(code),
-            ]),
-            CommitMagicLinkAuthenticationError::DependencyUnavailable
-        );
+        // Retryable wherever it appears, even when every other condition failed.
+        for position in 0..5 {
+            let mut codes = [Some("ConditionalCheckFailed"); 5];
+            codes[position] = Some(code);
+            assert_eq!(
+                classify_authentication_cancellation_codes(&codes),
+                CommitMagicLinkAuthenticationError::DependencyUnavailable,
+                "{code} at {position}"
+            );
+        }
     }
 }
 

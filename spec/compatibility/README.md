@@ -71,7 +71,7 @@ cannot launch.
 Run this optional comparison on loopback with the same disposable fixture:
 
 ```sh
-DD_AUTH_SESSION_BASELINE=1 mise run browser-compatibility-test
+mise run browser-session-baseline
 ```
 
 The harness uses one newly minted, active-key session to measure Axum's
@@ -88,11 +88,14 @@ profile; a session stored under a previous key can also require a
 current-key miss. Keep the profile read so disable takes effect across nodes
 immediately.
 
-For a deployment baseline, follow "Deployment validation" in
+For a deployment baseline, use an approved isolated deployment and synthetic
+accounts. Record the build, AWS identity, region and transport. Give every run
+the same read-only endpoint, session age, workload, concurrency and warm-up,
+and record p50/p95/p99, status counts and DynamoDB operations per request.
+Measure steady-state session reads separately from login, logout and key
+rotation. The Finch-on-ECS check in
 [RELEASE-READINESS.md](../../hex/datadeft_auth/RELEASE-READINESS.md#deployment-validation)
-with synthetic accounts, and record steady-state session reads separately
-from login, logout and key rotation. Do not use local timings as a release
-or deployment gate.
+covers the transport. Do not use local timings as a release or deployment gate.
 
 ## Storage key distinctions
 

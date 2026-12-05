@@ -339,6 +339,7 @@ async function measureSessionBaseline(session) {
     [rollingBandit, "/me"],
   ]) {
     phase = `measure authenticated requests on ${backend}`;
+    routes.set(path, backend);
     const probe = async () => {
       try {
         const response = await fetch(origin + path, {
@@ -614,7 +615,7 @@ try {
   }
   check((await cookie(reverse, "dd_pow"))?.value === proof.value, "admission changed the proof");
 
-  if (process.env.DD_AUTH_SESSION_BASELINE === "1") await measureSessionBaseline(second.session);
+  if (process.argv.includes("--session-baseline")) await measureSessionBaseline(second.session);
 
   phase = "logout on Bandit revokes the saved Axum session on both servers";
   routes.set("/auth/logout", rollingBandit);
